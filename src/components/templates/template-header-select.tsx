@@ -32,7 +32,11 @@ export function TemplateHeaderSelect({
         .filter((h) => h && h !== MANUAL_DATA_INPUT.toLowerCase() && h !== value.trim().toLowerCase()),
     );
     const allTemplateLabels = Array.from(
-      new Set([...BUILT_IN_FIELDS.map((f) => f.label), ...customFields.map((f) => f.label)]),
+      new Set([
+        ...BUILT_IN_FIELDS.map((f) => f.label),
+        ...customFields.map((f) => f.label),
+        ...(value.trim() && value.trim().toLowerCase() !== MANUAL_DATA_INPUT.toLowerCase() ? [value.trim()] : []),
+      ]),
     );
     return allTemplateLabels.filter((label) => !usedSet.has(label.toLowerCase()));
   }, [customFields, usedHeaders, value]);

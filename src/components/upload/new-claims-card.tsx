@@ -44,6 +44,23 @@ export function NewClaimsCard({ software }: { software: Software | undefined }) 
   // What the chosen software's template looks like: required / optional columns, their other spellings, their types.
   const required = useMemo(() => (software ? requiredHeaders(software) : []), [software]);
   const optional = useMemo(() => (software ? optionalHeaders(software) : []), [software]);
+  const { hintRequired, hintOptional } = useMemo(() => {
+    if (!software?.worklistColumns?.length) {
+      return { hintRequired: required, hintOptional: optional };
+    }
+    const reqList: string[] = [];
+    const optList: string[] = [];
+    for (const wc of software.worklistColumns) {
+      if (!wc.visible || !wc.label.trim()) continue;
+      const mappedCol =
+        software.columns.find((c) => c.id === `col-${wc.id}`) ??
+        software.columns.find((c) => c.field === wc.field);
+      if (mappedCol?.hidden) continue;
+      if (mappedCol?.required) reqList.push(wc.label.trim());
+      else optList.push(wc.label.trim());
+    }
+    return { hintRequired: reqList, hintOptional: optList };
+  }, [software, required, optional]);
   const aliases = useMemo(() => (software ? softwareAliasMap(software) : {}), [software]);
   const types = useMemo(() => (software ? headerTypes(software, customFields) : {}), [software, customFields]);
   const claimNoHeader = (software ? shownColumns(software) : []).find((c) => c.field === "claimId")?.header ?? "Claim No";
@@ -246,7 +263,7 @@ export function NewClaimsCard({ software }: { software: Software | undefined }) 
             error={upload.error}
             footer={
               <div className="mt-4 space-y-4">
-                <ColumnsHint required={required} optional={optional} title={software ? `Columns ${software.name} files need` : undefined} />
+                <ColumnsHint required={hintRequired} optional={hintOptional} title={software ? `Columns ${software.name} files need` : undefined} />
                 <div className="flex flex-wrap items-center justify-center gap-x-5 gap-y-1.5 text-center">
                   <button
                     type="button"

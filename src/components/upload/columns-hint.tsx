@@ -14,7 +14,10 @@ export function ColumnsHint({ required, optional = [], className, title = "Colum
       <p className="text-xs font-semibold text-muted-foreground">{title}</p>
       <ul className="flex flex-wrap gap-1.5" aria-label="Required columns">
         {required.map((c) => (
-          <li key={c} className="rounded-md border bg-card px-2 py-0.5 text-xs font-medium text-foreground/90">
+          <li
+            key={c}
+            className="rounded-md border border-transparent bg-neutral-950 px-2.5 py-0.5 text-xs font-semibold text-white dark:bg-white dark:text-neutral-950"
+          >
             {c}
           </li>
         ))}

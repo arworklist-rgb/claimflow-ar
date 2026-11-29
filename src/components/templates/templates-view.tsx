@@ -19,24 +19,41 @@ import { CustomFieldsTab } from "./custom-fields-tab";
 import { SoftwareTab } from "./software-tab";
 import { WorklistColumnsTab } from "./worklist-columns-tab";
 
+function ensureUniqueWorklistFields(cols: WorklistColumn[]): WorklistColumn[] {
+  const seen = new Set<string>();
+  return cols.map((c, idx) => {
+    const base = c.field || uidShort("wf");
+    if (!seen.has(base)) {
+      seen.add(base);
+      return base === c.field ? c : { ...c, field: base };
+    }
+    let unique = `${base}_${idx + 1}`;
+    while (seen.has(unique)) unique = `${unique}_x`;
+    seen.add(unique);
+    return { ...c, field: unique };
+  });
+}
+
 function deriveWorklistColumns(
   savedCols: WorklistColumn[] | undefined,
   softwareCols: SoftwareColumn[],
   fallbackCols: WorklistColumn[],
 ): WorklistColumn[] {
-  if (savedCols && savedCols.length > 0) return savedCols;
-  if (fallbackCols.length > 0) return fallbackCols;
+  if (savedCols && savedCols.length > 0) return ensureUniqueWorklistFields(savedCols);
+  if (fallbackCols.length > 0) return ensureUniqueWorklistFields(fallbackCols);
   if (softwareCols.length > 0) {
-    return softwareCols
-      .filter((c) => !c.hidden && c.field)
-      .map((c) => ({
-        id: uidShort("wc"),
-        label: c.header || c.field,
-        field: c.field,
-        visible: true,
-      }));
+    return ensureUniqueWorklistFields(
+      softwareCols
+        .filter((c) => !c.hidden && c.field)
+        .map((c) => ({
+          id: uidShort("wc"),
+          label: c.header || c.field,
+          field: c.field,
+          visible: true,
+        })),
+    );
   }
-  return DEFAULT_WORKLIST_COLUMNS;
+  return ensureUniqueWorklistFields(DEFAULT_WORKLIST_COLUMNS);
 }
 
 /** Settings > Worklist Settings. Super users (admins) edit it; everyone else can look. */
@@ -53,11 +70,12 @@ export function TemplatesView() {
   const softwares = useDemoStore((s) => s.softwares);
   const customFields = useDemoStore((s) => s.customFields);
   const globalWorklistColumns = useDemoStore((s) => s.worklistColumns);
+  const selectedId = useDemoStore((s) => s.selectedSoftwareId) ?? null;
+  const setSelectedId = useDemoStore((s) => s.setSelectedSoftware);
   const addSoftware = useDemoStore((s) => s.addSoftware);
   const updateSoftware = useDemoStore((s) => s.updateSoftware);
   const setWorklistColumns = useDemoStore((s) => s.setWorklistColumns);
 
-  const [selectedId, setSelectedId] = useState<string | null>(null);
   const activeSoftware = softwares.find((x) => x.id === selectedId) ?? softwares[0];
 
   const [draftColumns, setDraftColumns] = useState<SoftwareColumn[] | null>(null);
@@ -103,15 +121,16 @@ export function TemplatesView() {
 
     return matchedEntries.map(({ wc, existing }) => {
       if (existing) {
-        if (draftColumns !== null || existing.header.trim().toLowerCase() !== MANUAL_DATA_INPUT.toLowerCase()) {
-          return existing;
+        const synced = draftColumns === null && existing.field !== wc.field ? { ...existing, field: wc.field } : existing;
+        if (draftColumns !== null || synced.header.trim().toLowerCase() !== MANUAL_DATA_INPUT.toLowerCase()) {
+          return synced;
         }
-        const matched = findMatchedLabel(existing.field, wc.label);
-        if (!matched) return existing;
+        const matched = findMatchedLabel(synced.field, wc.label);
+        if (!matched) return synced;
         const key = matched.label.trim().toLowerCase();
-        if (usedHeaders.has(key)) return existing;
+        if (usedHeaders.has(key)) return synced;
         usedHeaders.add(key);
-        return { ...existing, header: matched.label };
+        return { ...synced, header: matched.label };
       }
 
       const matched = findMatchedLabel(wc.field, wc.label);

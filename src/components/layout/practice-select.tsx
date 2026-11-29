@@ -1,8 +1,9 @@
 "use client";
 
+import { useEffect } from "react";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
-import { ALL_PRACTICES, useDemoStore } from "@/lib/store/demo-store";
+import { useDemoStore } from "@/lib/store/demo-store";
 
 /** Global practice scope. Bound to the store so the worklist follows it. */
 export function PracticeSelect({ className }: { className?: string }) {
@@ -10,8 +11,14 @@ export function PracticeSelect({ className }: { className?: string }) {
   const selected = useDemoStore((s) => s.selectedPracticeId);
   const setSelected = useDemoStore((s) => s.setSelectedPractice);
 
-  // A persisted id can briefly outlive its practice; fall back to "all".
-  const value = practices.some((p) => p.id === selected) ? selected : ALL_PRACTICES;
+  const defaultPracticeId = practices.find((p) => p.status === "Active")?.id ?? practices[0]?.id ?? "";
+  const value = practices.some((p) => p.id === selected) ? selected : defaultPracticeId;
+
+  useEffect(() => {
+    if (defaultPracticeId && !practices.some((p) => p.id === selected)) {
+      setSelected(defaultPracticeId);
+    }
+  }, [defaultPracticeId, practices, selected, setSelected]);
 
   return (
     <Select value={value} onValueChange={setSelected}>
@@ -22,10 +29,9 @@ export function PracticeSelect({ className }: { className?: string }) {
           className,
         )}
       >
-        <SelectValue />
+        <SelectValue placeholder="Select practice" />
       </SelectTrigger>
       <SelectContent align="end">
-        <SelectItem value={ALL_PRACTICES}>All Practices</SelectItem>
         {practices.map((p) => (
           <SelectItem key={p.id} value={p.id}>
             {p.name}

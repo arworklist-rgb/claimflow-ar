@@ -29,6 +29,8 @@ export function UploadClaimsView() {
   const softwares = useDemoStore((s) => s.softwares);
   const practices = useDemoStore((s) => s.practices);
   const selectedPracticeId = useDemoStore((s) => s.selectedPracticeId);
+  const selectedSoftwareId = useDemoStore((s) => s.selectedSoftwareId);
+  const setSelectedSoftware = useDemoStore((s) => s.setSelectedSoftware);
   const addSoftware = useDemoStore((s) => s.addSoftware);
 
   const activeSoftwares = useMemo(() => softwares.filter((x) => x.status === "Active"), [softwares]);
@@ -37,13 +39,12 @@ export function UploadClaimsView() {
     [practices, selectedPracticeId],
   );
 
-  const [softwareChoice, setSoftwareChoice] = useState("");
   const [addingSoftware, setAddingSoftware] = useState(false);
   const [newSoftwareName, setNewSoftwareName] = useState("");
 
   const software = useMemo(() => {
-    if (softwareChoice) {
-      const picked = activeSoftwares.find((x) => x.id === softwareChoice);
+    if (selectedSoftwareId) {
+      const picked = activeSoftwares.find((x) => x.id === selectedSoftwareId);
       if (picked) return picked;
     }
     if (selectedPractice?.softwareId) {
@@ -51,7 +52,7 @@ export function UploadClaimsView() {
       if (fromPractice) return fromPractice;
     }
     return activeSoftwares[0];
-  }, [activeSoftwares, softwareChoice, selectedPractice]);
+  }, [activeSoftwares, selectedSoftwareId, selectedPractice]);
 
   return (
     <>
@@ -63,7 +64,7 @@ export function UploadClaimsView() {
             <span className="text-muted-foreground hidden text-xs font-semibold uppercase sm:inline">
               Billing Software:
             </span>
-            <Select value={software?.id ?? ""} onValueChange={setSoftwareChoice}>
+            <Select value={software?.id ?? ""} onValueChange={setSelectedSoftware}>
               <SelectTrigger id="upload-billing-software" aria-label="Billing software" className="w-52 bg-card">
                 <SelectValue placeholder="Select software" />
               </SelectTrigger>
@@ -106,7 +107,7 @@ export function UploadClaimsView() {
               const trimmed = newSoftwareName.trim();
               if (!trimmed) return;
               const created = addSoftware(trimmed, software?.id);
-              setSoftwareChoice(created.id);
+              setSelectedSoftware(created.id);
               void saveSoftwareToSupabase(created);
               setNewSoftwareName("");
               setAddingSoftware(false);

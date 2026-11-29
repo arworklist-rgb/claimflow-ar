@@ -109,6 +109,8 @@ interface DemoActions {
   setClaimDenialCodes: (id: string, codes: string[]) => void;
 
   setViewAs: (userId: string) => void;
+  selectedSoftwareId?: string;
+  setSelectedSoftware: (id: string) => void;
 
   /** New software; with `copyFromId` it starts from that software's columns. */
   addSoftware: (name: string, copyFromId?: string) => Software;
@@ -416,6 +418,7 @@ export const useDemoStore = create<DemoState>()(
         })),
 
       setViewAs: (userId) => set({ viewAsUserId: userId }),
+      setSelectedSoftware: (id) => set({ selectedSoftwareId: id }),
 
       addSoftware: (name, copyFromId) => {
         const source = get().softwares.find((x) => x.id === copyFromId);

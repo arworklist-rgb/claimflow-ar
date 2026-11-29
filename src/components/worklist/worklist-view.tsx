@@ -7,6 +7,7 @@ import { toast } from "sonner";
 import { useAuth } from "@/lib/auth/use-auth";
 import { ActionPopupDialog } from "./action-popup-dialog";
 import { AddClaimDialog } from "./add-claim-dialog";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -86,15 +87,26 @@ export function WorklistView() {
   const [actionPopup, setActionPopup] = useState<{ claim: Claim; action: ClaimAction } | null>(null);
 
   // A persisted practice id can outlive its practice.
-  const practiceFilter = practices.some((p) => p.id === selectedPracticeId) ? selectedPracticeId : ALL_PRACTICES;
+  const defaultPracticeId = practices.find((p) => p.status === "Active")?.id ?? practices[0]?.id ?? ALL_PRACTICES;
+  const practiceFilter = practices.some((p) => p.id === selectedPracticeId) ? selectedPracticeId : defaultPracticeId;
   const selectedPractice = practices.find((p) => p.id === practiceFilter);
+  const selectedSoftwareId = useDemoStore((s) => s.selectedSoftwareId);
   const tiedSoftware = selectedPractice?.softwareId
     ? softwares.find((sw) => sw.id === selectedPractice.softwareId)
     : undefined;
-  const worklistColumns = useMemo(
-    () => (tiedSoftware?.worklistColumns?.length ? tiedSoftware.worklistColumns : globalWorklistColumns),
-    [tiedSoftware, globalWorklistColumns],
-  );
+  const activeSoftware =
+    tiedSoftware ??
+    (selectedSoftwareId ? softwares.find((sw) => sw.id === selectedSoftwareId) : undefined) ??
+    softwares[0];
+  const worklistColumns = useMemo(() => {
+    if (activeSoftware?.worklistColumns?.length) return activeSoftware.worklistColumns;
+    if (activeSoftware?.columns?.length) {
+      return activeSoftware.columns
+        .filter((c) => !c.hidden && c.field)
+        .map((c) => ({ id: c.id, label: c.header || c.field, field: c.field, visible: true }));
+    }
+    return globalWorklistColumns;
+  }, [activeSoftware, globalWorklistColumns]);
 
   const scoped = useMemo(
     () =>
@@ -453,7 +465,19 @@ export function WorklistView() {
 
   return (
     <div className="space-y-6">
-      <PageHeader title="Worklist" description={description} actions={actions} className="gap-4" />
+      <PageHeader
+        title="Worklist"
+        badge={
+          activeSoftware && (
+            <Badge className="rounded-full border-transparent bg-neutral-950 px-3 py-1 text-xs font-semibold text-white dark:bg-white dark:text-neutral-950">
+              {activeSoftware.name}
+            </Badge>
+          )
+        }
+        description={description}
+        actions={actions}
+        className="gap-4"
+      />
 
       {!hydrated ? (
         <Card className="gap-3 p-5">
@@ -478,6 +502,7 @@ export function WorklistView() {
           <div className="min-w-0 space-y-4">
             <BucketTabs claims={bucketScope} value={bucket} onChange={setBucket} now={now} />
           <DataTable
+            key={`worklist-${practiceFilter}-${activeSoftware?.id ?? "default"}`}
             table={table}
             columns={columns}
             getRowId={(c) => c.id}
