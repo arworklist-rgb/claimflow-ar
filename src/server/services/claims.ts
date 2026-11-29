@@ -1,4 +1,4 @@
-import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { createSupabaseAdminClient } from "@/lib/supabase/server";
 import type { AuthContext } from "@/server/auth/rbac";
 
 export interface ClaimImportRow {
@@ -47,7 +47,7 @@ export async function processNewClaimsImport(params: {
   softwareTemplateId?: string;
   rows: ClaimImportRow[];
 }) {
-  const supabase = await createSupabaseServerClient();
+  const supabase = createSupabaseAdminClient();
   let inserted = 0;
   let updated = 0;
   const errors: Array<{ row_number: number; error_message: string; raw_row: unknown }> = [];
@@ -126,7 +126,7 @@ export async function processPaidClaimsImport(params: {
   ctx: AuthContext;
   rows: PaidImportRow[];
 }) {
-  const supabase = await createSupabaseServerClient();
+  const supabase = createSupabaseAdminClient();
   let matched = 0;
   let unmatched = 0;
   let multipleMatches = 0;

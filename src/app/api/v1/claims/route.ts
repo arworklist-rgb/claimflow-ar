@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { createSupabaseAdminClient } from "@/lib/supabase/server";
 import { handleApiError, ok, parseJsonBody } from "@/server/api/response";
 import { requireAuth, requirePermission, requirePracticeAccess, writeAuditLog } from "@/server/auth/rbac";
 
@@ -33,7 +33,7 @@ export async function GET(req: Request) {
       requirePracticeAccess(ctx, practiceId);
     }
 
-    const supabase = await createSupabaseServerClient();
+    const supabase = createSupabaseAdminClient();
     let query = supabase
       .from("claims")
       .select("*", { count: "exact" })
@@ -63,7 +63,7 @@ export async function POST(req: Request) {
     const body = await parseJsonBody(req, createClaimSchema);
     requirePracticeAccess(ctx, body.practice_id);
 
-    const supabase = await createSupabaseServerClient();
+    const supabase = createSupabaseAdminClient();
     const { data, error } = await supabase
       .from("claims")
       .insert({

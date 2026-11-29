@@ -615,15 +615,18 @@ export const useDemoStore = create<DemoState>()(
             ...(incoming[0].softwareId && isUuid(incoming[0].softwareId)
               ? { software_template_id: incoming[0].softwareId }
               : {}),
-            rows: incoming.map((c) => ({
-              claim_no: c.claimId,
-              patient_name: c.patientName,
-              patient_acct_no: c.patientAcctNo,
-              service_date: c.dos || day,
-              billed_amount: Math.max(0, Number(c.billedAmount ?? 0)),
-              responsible: c.responsible || undefined,
-              extra_fields: c.extra ?? {},
-            })),
+            rows: incoming.map((c) => {
+              const normDos = normalizeDate(c.dos);
+              return {
+                claim_no: c.claimId,
+                patient_name: c.patientName,
+                patient_acct_no: c.patientAcctNo,
+                service_date: /^\d{4}-\d{2}-\d{2}$/.test(normDos) ? normDos : day,
+                billed_amount: Math.max(0, Number(c.billedAmount ?? 0)),
+                responsible: c.responsible || undefined,
+                extra_fields: c.extra ?? {},
+              };
+            }),
           });
         }
         return { added: createdIds.size, updated, ar2Set, ar1Set };
