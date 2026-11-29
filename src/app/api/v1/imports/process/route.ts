@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { createSupabaseAdminClient } from "@/lib/supabase/server";
 import { handleApiError, ok, parseJsonBody } from "@/server/api/response";
 import { requireAuth, requirePermission, requirePracticeAccess, writeAuditLog } from "@/server/auth/rbac";
 import { processNewClaimsImport, processPaidClaimsImport } from "@/server/services/claims";
@@ -44,7 +44,7 @@ export async function POST(req: Request) {
     requirePermission(ctx, "claims.import");
 
     const body = await parseJsonBody(req, processImportSchema);
-    const supabase = await createSupabaseServerClient();
+    const supabase = createSupabaseAdminClient();
 
     if (body.job_type === "new_claims") {
       requirePracticeAccess(ctx, body.practice_id);

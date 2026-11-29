@@ -68,7 +68,12 @@ export async function hydrateAllFromSupabase(force = false): Promise<void> {
             cpt: r.cpt ? String(r.cpt) : "",
             billedAmount: Number(r.billed_amount ?? 0),
             paidAmount: r.paid_amount !== null && r.paid_amount !== undefined ? Number(r.paid_amount) : undefined,
-            balance: r.balance !== null && r.balance !== undefined ? Number(r.balance) : Number(r.billed_amount ?? 0),
+            balance:
+              r.balance_amount !== null && r.balance_amount !== undefined
+                ? Number(r.balance_amount)
+                : r.balance !== null && r.balance !== undefined
+                  ? Number(r.balance)
+                  : Number(r.billed_amount ?? 0),
             denialCodes: Array.isArray(r.denial_codes) ? (r.denial_codes as string[]) : [],
             action: (r.action as Claim["action"]) ?? "New",
             submittedStatus: (r.submission_status as Claim["submittedStatus"]) ?? "First",
