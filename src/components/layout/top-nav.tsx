@@ -124,7 +124,7 @@ function NotificationsMenu() {
 }
 
 const navBtn =
-  "flex items-center gap-1 rounded-lg px-2 py-1.5 text-xs font-medium whitespace-nowrap transition-colors outline-none focus-visible:ring-2 focus-visible:ring-white/40 min-[1550px]:px-2.5 min-[1550px]:py-2 min-[1550px]:text-[13px]";
+  "flex items-center gap-1 rounded-lg px-2 py-1.5 text-xs font-medium whitespace-nowrap transition-colors outline-none focus-visible:ring-2 focus-visible:ring-white/40 min-[1440px]:px-2.5 min-[1440px]:py-2 min-[1440px]:text-[13px]";
 const navActive = "bg-[#1d4ed8] text-white shadow-[0_2px_10px_rgba(29,78,216,0.5)]";
 const navIdle = "text-nav-foreground/85 hover:bg-white/10 hover:text-white";
 
@@ -167,8 +167,6 @@ function TopNavInner() {
       ? [...visibleSections, { title: "Settings", items: visibleSettings }]
       : visibleSections;
 
-  const extraSections = visibleSections.filter((s) => ["Analytics", "Platform"].includes(s.title));
-
   return (
     <header className="sticky top-0 z-40 w-full border-b border-nav-border bg-nav/95 text-nav-foreground shadow-[0_4px_18px_rgba(7,14,27,0.16)] backdrop-blur supports-[backdrop-filter]:bg-nav/90">
       <div className="flex h-16 w-full items-center gap-2 px-3 sm:px-5">
@@ -185,7 +183,7 @@ function TopNavInner() {
         <Logo />
 
         {/* Direct Dashboard link + Section Dropdowns */}
-        <nav aria-label="Primary sections" className="ml-1 hidden min-w-0 items-center gap-0.5 xl:flex min-[1550px]:ml-2 min-[1550px]:gap-1">
+        <nav aria-label="Primary sections" className="ml-1 hidden min-w-0 flex-1 items-center gap-0.5 overflow-x-auto xl:flex min-[1440px]:ml-2 min-[1440px]:gap-1">
           <Link
             href="/dashboard"
             prefetch={false}
@@ -195,7 +193,6 @@ function TopNavInner() {
           </Link>
           {visibleSections.map((section) => {
             const anyActive = section.items.some((item) => isNavActive(item, pathname, search));
-            const isExtra = extraSections.some((e) => e.title === section.title);
             return (
               <DropdownMenu key={section.title}>
                 <DropdownMenuTrigger asChild>
@@ -205,7 +202,6 @@ function TopNavInner() {
                       navBtn,
                       anyActive ? navActive : navIdle,
                       "data-[state=open]:bg-white/15",
-                      isExtra && "hidden min-[1550px]:flex",
                     )}
                   >
                     {section.title}
@@ -237,50 +233,11 @@ function TopNavInner() {
               </DropdownMenu>
             );
           })}
-
-          {extraSections.length > 0 && (
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <button
-                  type="button"
-                  className={cn(
-                    navBtn,
-                    extraSections.some((s) => s.items.some((i) => isNavActive(i, pathname, search))) ? navActive : navIdle,
-                    "min-[1550px]:hidden data-[state=open]:bg-white/15",
-                  )}
-                >
-                  More
-                  <ChevronDown className="size-3.5 opacity-70" aria-hidden />
-                </button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="start" className="w-56">
-                {extraSections.map((section, idx) => (
-                  <div key={section.title}>
-                    {idx > 0 && <DropdownMenuSeparator />}
-                    <DropdownMenuLabel className="text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
-                      {section.title}
-                    </DropdownMenuLabel>
-                    {section.items.map((item) => {
-                      const Icon = item.icon;
-                      return (
-                        <DropdownMenuItem key={item.href + item.label} asChild>
-                          <Link href={item.href} prefetch={false} className="flex items-center gap-2.5">
-                            <Icon className="size-4" aria-hidden />
-                            {item.label}
-                          </Link>
-                        </DropdownMenuItem>
-                      );
-                    })}
-                  </div>
-                ))}
-              </DropdownMenuContent>
-            </DropdownMenu>
-          )}
         </nav>
 
-        <div className="ml-auto flex shrink-0 items-center gap-1 sm:gap-1.5">
+        <div className="ml-auto flex shrink-0 items-center gap-1.5 sm:gap-2">
           <div className="hidden md:block">
-            <PracticeSelect className="w-36 min-[1550px]:w-44" />
+            <PracticeSelect className="w-36 min-[1440px]:w-44" />
           </div>
           <ThemeToggle />
           <NotificationsMenu />

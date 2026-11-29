@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import { Building2, FileCheck2, ShieldCheck, Users } from "lucide-react";
 import { PageHeader } from "@/components/shared/page-header";
 import { StatCard } from "@/components/shared/stat-card";
@@ -45,7 +46,12 @@ export function SuperAdminDashboard() {
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <StatCard label="Organizations" value={orgs.length || stats.totalOrganizations} icon={Building2} />
-        <StatCard label="Global Users" value={stats.totalUsers} icon={Users} />
+        <Link
+          href="/settings/users-roles"
+          className="block rounded-xl transition-transform hover:-translate-y-0.5 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+        >
+          <StatCard label="Global Users" value={stats.totalUsers} icon={Users} />
+        </Link>
         <StatCard label="Platform Claims" value={stats.totalClaims} icon={FileCheck2} />
         <StatCard label="System Health" value="Healthy" icon={ShieldCheck} tone="green" />
       </div>
