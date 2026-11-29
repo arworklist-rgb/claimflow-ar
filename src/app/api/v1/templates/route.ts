@@ -3,9 +3,11 @@ import { createSupabaseAdminClient, createSupabaseServerClient } from "@/lib/sup
 import { handleApiError, ok, parseJsonBody } from "@/server/api/response";
 import { requireAuth, requirePermission, writeAuditLog } from "@/server/auth/rbac";
 
+const pgUuid = () => z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i, "Invalid UUID");
+
 const saveSoftwareSchema = z.object({
   action: z.literal("software").optional(),
-  id: z.string().uuid().optional(),
+  id: pgUuid().optional(),
   name: z.string().min(1).max(120),
   status: z.enum(["Active", "Inactive"]).optional().default("Active"),
   columns_json: z.array(z.record(z.string(), z.unknown())),

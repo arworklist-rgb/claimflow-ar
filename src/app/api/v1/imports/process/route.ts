@@ -4,12 +4,14 @@ import { handleApiError, ok, parseJsonBody } from "@/server/api/response";
 import { requireAuth, requirePermission, requirePracticeAccess, writeAuditLog } from "@/server/auth/rbac";
 import { processNewClaimsImport, processPaidClaimsImport } from "@/server/services/claims";
 
+const pgUuid = () => z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i, "Invalid UUID");
+
 const processImportSchema = z.discriminatedUnion("job_type", [
   z.object({
     job_type: z.literal("new_claims"),
-    practice_id: z.string().uuid(),
-    software_template_id: z.string().uuid().optional(),
-    import_job_id: z.string().uuid().optional(),
+    practice_id: pgUuid(),
+    software_template_id: pgUuid().optional(),
+    import_job_id: pgUuid().optional(),
     rows: z.array(
       z.object({
         claim_no: z.string(),
@@ -24,7 +26,7 @@ const processImportSchema = z.discriminatedUnion("job_type", [
   }),
   z.object({
     job_type: z.literal("paid_claims"),
-    import_job_id: z.string().uuid().optional(),
+    import_job_id: pgUuid().optional(),
     rows: z.array(
       z.object({
         patient_acct_no: z.string().optional(),

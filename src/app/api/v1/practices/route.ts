@@ -3,11 +3,13 @@ import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { handleApiError, ok, parseJsonBody } from "@/server/api/response";
 import { requireAuth, requirePermission, writeAuditLog } from "@/server/auth/rbac";
 
+const pgUuid = () => z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i, "Invalid UUID");
+
 const createPracticeSchema = z.object({
   code: z.string().min(1).max(32),
   name: z.string().min(1).max(160),
   npi: z.string().max(20).optional(),
-  software_template_id: z.string().uuid().nullable().optional(),
+  software_template_id: pgUuid().nullable().optional(),
   status: z.enum(["Active", "Inactive"]).optional().default("Active"),
 });
 

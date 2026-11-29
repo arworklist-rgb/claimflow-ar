@@ -3,8 +3,10 @@ import { createSupabaseAdminClient } from "@/lib/supabase/server";
 import { handleApiError, ok, parseJsonBody } from "@/server/api/response";
 import { requireAuth, requirePermission, requirePracticeAccess, writeAuditLog } from "@/server/auth/rbac";
 
+const pgUuid = () => z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i, "Invalid UUID");
+
 const createImportSchema = z.object({
-  practice_id: z.string().uuid().optional(),
+  practice_id: pgUuid().optional(),
   job_type: z.enum(["new_claims", "paid_claims", "denial_codes"]),
   file_name: z.string().min(1).max(255),
   file_hash: z.string().min(1).max(128),
