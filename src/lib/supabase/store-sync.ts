@@ -49,7 +49,7 @@ export async function hydrateAllFromSupabase(force = false): Promise<void> {
     })(),
     (async () => {
       const payload = await fetchJson<{ items: Array<Record<string, unknown>> }>("/api/v1/claims?limit=100");
-      if (payload?.items && payload.items.length > 0) {
+      if (payload?.items) {
         const practicesById = new Map(useDemoStore.getState().practices.map((p) => [p.id, p.name]));
         const claims: Claim[] = payload.items.map((r) => {
           const practiceId = String(r.practice_id ?? "");
@@ -195,7 +195,7 @@ export async function hydrateAllFromSupabase(force = false): Promise<void> {
           status?: UploadLog["status"];
         }>
       >("/api/v1/imports");
-      if (rows && rows.length > 0) {
+      if (rows) {
         const uploadLogs: UploadLog[] = rows.map((u) => ({
           id: u.id,
           fileName: u.file_name,

@@ -608,6 +608,24 @@ export const useDemoStore = create<DemoState>()(
           claims,
           uploadLogs: [log, ...s.uploadLogs],
         }));
+        if (incoming.length > 0 && isUuid(incoming[0].practiceId)) {
+          void syncApi("/api/v1/imports/process", "POST", {
+            job_type: "new_claims",
+            practice_id: incoming[0].practiceId,
+            ...(incoming[0].softwareId && isUuid(incoming[0].softwareId)
+              ? { software_template_id: incoming[0].softwareId }
+              : {}),
+            rows: incoming.map((c) => ({
+              claim_no: c.claimId,
+              patient_name: c.patientName,
+              patient_acct_no: c.patientAcctNo,
+              service_date: c.dos || day,
+              billed_amount: Math.max(0, Number(c.billedAmount ?? 0)),
+              responsible: c.responsible || undefined,
+              extra_fields: c.extra ?? {},
+            })),
+          });
+        }
         return { added: createdIds.size, updated, ar2Set, ar1Set };
       },
 
@@ -645,6 +663,23 @@ export const useDemoStore = create<DemoState>()(
             ...s.uploadLogs,
           ],
         }));
+        const updatedRows = results.filter((r) => r.outcome === "updated");
+        if (updatedRows.length > 0) {
+          void syncApi("/api/v1/imports/process", "POST", {
+            job_type: "paid_claims",
+            rows: updatedRows.map((r) => {
+              const day = normalizeDate(r.row.paymentDate);
+              return {
+                patient_acct_no: r.row.acctNo || undefined,
+                patient_name: r.row.patientName,
+                service_date: normalizeDate(r.row.serviceDate) || uploadDay,
+                payment_date: /^\d{4}-\d{2}-\d{2}$/.test(day) ? day : uploadDay,
+                transaction_by: r.row.transactionBy,
+                paid_amount: Math.max(0.01, Number(r.row.paidAmount ?? 0.01)),
+              };
+            }),
+          });
+        }
       },
 
       assignClaim: (id, slot, userId, by) =>
