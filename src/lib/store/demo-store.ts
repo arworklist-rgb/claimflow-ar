@@ -424,6 +424,9 @@ export const useDemoStore = create<DemoState>()(
           name: name.trim(),
           status: "Active",
           columns: source ? source.columns.map((c) => ({ ...c, id: uidShort("col") })) : [],
+          ...(source?.worklistColumns
+            ? { worklistColumns: source.worklistColumns.map((w) => ({ ...w, id: uidShort("wc") })) }
+            : {}),
         };
         set((s) => ({ softwares: [...s.softwares, software] }));
         return software;

@@ -1,12 +1,17 @@
 import { useDemoStore } from "@/lib/store/demo-store";
 import type { CustomField, FieldType, Software, SoftwareColumn, WorklistColumn } from "@/lib/types";
 
+interface WorklistMetaEntry {
+  __meta: "worklistColumns";
+  items: WorklistColumn[];
+}
+
 interface TemplatesApiResponse {
   softwares: Array<{
     id: string;
     name: string;
     status: "Active" | "Inactive";
-    columns_json: SoftwareColumn[];
+    columns_json: Array<SoftwareColumn | WorklistMetaEntry>;
   }>;
   customFields: Array<{
     id: string;
@@ -44,12 +49,24 @@ export async function hydrateTemplatesFromSupabase(): Promise<void> {
     const patch: Partial<{ softwares: Software[]; customFields: CustomField[]; worklistColumns: WorklistColumn[] }> = {};
 
     if (payload.softwares.length > 0) {
-      patch.softwares = payload.softwares.map((s) => ({
-        id: s.id,
-        name: s.name,
-        status: s.status,
-        columns: Array.isArray(s.columns_json) ? s.columns_json : [],
-      }));
+      patch.softwares = payload.softwares.map((s) => {
+        const raw = Array.isArray(s.columns_json) ? s.columns_json : [];
+        const meta = raw.find(
+          (item): item is WorklistMetaEntry =>
+            typeof item === "object" && item !== null && "__meta" in item && item.__meta === "worklistColumns",
+        );
+        const cols = raw.filter(
+          (item): item is SoftwareColumn =>
+            typeof item === "object" && item !== null && !("__meta" in item),
+        );
+        return {
+          id: s.id,
+          name: s.name,
+          status: s.status,
+          columns: cols,
+          ...(meta && Array.isArray(meta.items) ? { worklistColumns: meta.items } : {}),
+        };
+      });
     }
 
     if (payload.customFields.length > 0) {
@@ -80,7 +97,13 @@ export async function hydrateTemplatesFromSupabase(): Promise<void> {
 
 export async function saveSoftwareToSupabase(software: Software): Promise<void> {
   try {
-    await fetch("/api/v1/templates", {
+    const columnsPayload: Array<SoftwareColumn | WorklistMetaEntry> = [
+      ...software.columns,
+      ...(software.worklistColumns
+        ? [{ __meta: "worklistColumns" as const, items: software.worklistColumns }]
+        : []),
+    ];
+    const res = await fetch("/api/v1/templates", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -88,17 +111,25 @@ export async function saveSoftwareToSupabase(software: Software): Promise<void> 
         ...(UUID_RE.test(software.id) ? { id: software.id } : {}),
         name: software.name,
         status: software.status,
-        columns_json: software.columns,
+        columns_json: columnsPayload,
       }),
     });
+    if (!res.ok) return;
+    const json = (await res.json()) as { data?: { id?: string } };
+    const savedId = json.data?.id;
+    if (savedId && savedId !== software.id) {
+      useDemoStore.setState((s) => ({
+        softwares: s.softwares.map((sw) => (sw.id === software.id ? { ...sw, id: savedId } : sw)),
+      }));
+    }
   } catch {
     // Non-blocking fallback
   }
 }
 
-export async function saveWorklistColumnsToSupabase(columns: WorklistColumn[]): Promise<void> {
+export async function saveWorklistColumnsToSupabase(columns: WorklistColumn[]): Promise<boolean> {
   try {
-    await fetch("/api/v1/templates", {
+    const res = await fetch("/api/v1/templates", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -111,8 +142,9 @@ export async function saveWorklistColumnsToSupabase(columns: WorklistColumn[]): 
         })),
       }),
     });
+    return res.ok;
   } catch {
-    // Non-blocking fallback
+    return false;
   }
 }
 

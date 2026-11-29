@@ -1,13 +1,13 @@
 "use client";
 
 import { ArrowDown, ArrowUp, TriangleAlert } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
-import { BUILT_IN_FIELDS, REQUIRED_FIELD_KEYS } from "@/lib/templates";
 import type { CustomField, Software, SoftwareColumn, WorklistColumn } from "@/lib/types";
 import { TemplateHeaderSelect } from "./template-header-select";
 
@@ -44,7 +44,7 @@ export function SoftwareTab({
     onChangeColumns(copy);
   };
 
-  // Worklist field options come strictly from Worklist Columns (plus any already-mapped required key).
+  // Worklist field options come strictly from Worklist Columns (plus any already-mapped key).
   const worklistFieldOptions = (() => {
     const map = new Map<string, string>();
     for (const wc of worklistColumns) {
@@ -52,9 +52,8 @@ export function SoftwareTab({
     }
     for (const col of columns) {
       if (col.field && !map.has(col.field)) {
-        const builtIn = BUILT_IN_FIELDS.find((f) => f.key === col.field);
         const custom = customFields.find((f) => f.key === col.field);
-        map.set(col.field, builtIn?.label ?? custom?.label ?? col.field);
+        map.set(col.field, custom?.label ?? col.field);
       }
     }
     return Array.from(map.entries()).map(([field, label]) => ({ field, label }));
@@ -65,11 +64,16 @@ export function SoftwareTab({
   return (
     <Card className="gap-0 py-0">
       <div className="space-y-3 p-5">
-        <div>
-          <h3 className="text-sm font-bold">Template columns — {software.name}</h3>
-          <p className="text-[13px] text-muted-foreground">
-            Map each Worklist field to its Excel Template Field header. Claim No, Patient and Service date are always required.
-          </p>
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h3 className="text-sm font-bold">Template columns</h3>
+            <p className="text-[13px] text-muted-foreground">
+              Map each Worklist field to its Excel Template Field header and choose which columns are required.
+            </p>
+          </div>
+          <Badge className="shrink-0 rounded-full border-transparent bg-neutral-950 px-3 py-1 text-xs font-semibold text-white dark:bg-white dark:text-neutral-950">
+            {software.name} · {columns.length} {columns.length === 1 ? "column" : "columns"}
+          </Badge>
         </div>
 
         <div className="overflow-x-auto rounded-lg border">
@@ -86,7 +90,6 @@ export function SoftwareTab({
             </thead>
             <tbody>
               {columns.map((c, i) => {
-                const forced = (REQUIRED_FIELD_KEYS as readonly string[]).includes(c.field);
                 return (
                   <tr key={c.id} className="border-t align-middle">
                     <td className="px-3 py-2 text-muted-foreground tabular-nums">{i + 1}</td>
@@ -120,7 +123,7 @@ export function SoftwareTab({
                           <Switch
                             aria-label={`Column ${i + 1} ${c.hidden ? "hidden" : "shown"} in template`}
                             checked={!c.hidden}
-                            disabled={forced}
+                            disabled={readOnly}
                             onCheckedChange={(on) => patch(c.id, { hidden: !on })}
                             className="mx-1.5 self-center"
                           />
@@ -151,8 +154,8 @@ export function SoftwareTab({
                     <td className="px-2 py-2 text-center">
                       <Checkbox
                         aria-label={`Column ${i + 1} required`}
-                        checked={c.required || forced}
-                        disabled={readOnly || forced}
+                        checked={c.required}
+                        disabled={readOnly}
                         onCheckedChange={(v) => patch(c.id, { required: v === true })}
                       />
                     </td>

@@ -13,7 +13,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useAuth } from "@/lib/auth/use-auth";
 import { useDemoStore } from "@/lib/store/demo-store";
 import { hydrateTemplatesFromSupabase, saveSoftwareToSupabase, saveWorklistColumnsToSupabase } from "@/lib/supabase/templates-sync";
-import { DEFAULT_WORKLIST_COLUMNS, MANUAL_DATA_INPUT, uidShort, validateSoftware } from "@/lib/templates";
+import { allFields, DEFAULT_WORKLIST_COLUMNS, MANUAL_DATA_INPUT, uidShort, validateSoftware } from "@/lib/templates";
 import type { SoftwareColumn, WorklistColumn } from "@/lib/types";
 import { CustomFieldsTab } from "./custom-fields-tab";
 import { SoftwareTab } from "./software-tab";
@@ -25,6 +25,7 @@ function deriveWorklistColumns(
   fallbackCols: WorklistColumn[],
 ): WorklistColumn[] {
   if (savedCols && savedCols.length > 0) return savedCols;
+  if (fallbackCols.length > 0) return fallbackCols;
   if (softwareCols.length > 0) {
     return softwareCols
       .filter((c) => !c.hidden && c.field)
@@ -35,7 +36,7 @@ function deriveWorklistColumns(
         visible: true,
       }));
   }
-  return fallbackCols.length > 0 ? fallbackCols : DEFAULT_WORKLIST_COLUMNS;
+  return DEFAULT_WORKLIST_COLUMNS;
 }
 
 /** Settings > Worklist Settings. Super users (admins) edit it; everyone else can look. */
@@ -67,33 +68,77 @@ export function TemplatesView() {
   const [newSwName, setNewSwName] = useState("");
   const [copyFrom, setCopyFrom] = useState("sw-standard");
 
-  const currentColumns = useMemo(() => {
-    const base = draftColumns ?? activeSoftware?.columns ?? [];
-    const existingFields = new Set(base.map((c) => c.field));
-    const additions: SoftwareColumn[] = globalWorklistColumns
-      .filter((wc) => wc.field && !existingFields.has(wc.field))
-      .map((wc) => ({
-        id: `col-${wc.id}`,
-        field: wc.field,
-        header: MANUAL_DATA_INPUT,
-        aliases: [],
-        required: false,
-      }));
-    return additions.length > 0 ? [...base, ...additions] : base;
-  }, [draftColumns, activeSoftware, globalWorklistColumns]);
   const currentWorklistCols = useMemo(
     () =>
       draftWorklistCols ??
-      deriveWorklistColumns(activeSoftware?.worklistColumns, currentColumns, globalWorklistColumns),
-    [draftWorklistCols, activeSoftware, currentColumns, globalWorklistColumns],
+      deriveWorklistColumns(activeSoftware?.worklistColumns, draftColumns ?? activeSoftware?.columns ?? [], globalWorklistColumns),
+    [draftWorklistCols, activeSoftware, draftColumns, globalWorklistColumns],
   );
 
-  const errors = useMemo(
+  const currentColumns = useMemo(() => {
+    const base = draftColumns ?? activeSoftware?.columns ?? [];
+    const availableFields = allFields(customFields);
+    const findMatchedLabel = (field: string, label?: string) => {
+      if (label?.trim().toLowerCase() === MANUAL_DATA_INPUT.toLowerCase()) return undefined;
+      return (
+        (label ? availableFields.find((f) => f.label.trim().toLowerCase() === label.trim().toLowerCase()) : undefined) ??
+        availableFields.find((f) => f.key === field)
+      );
+    };
+
+    const usedBaseIds = new Set<string>();
+    const matchedEntries = currentWorklistCols.map((wc) => {
+      const existing =
+        base.find((c) => !usedBaseIds.has(c.id) && c.id === `col-${wc.id}`) ??
+        base.find((c) => !usedBaseIds.has(c.id) && c.field === wc.field);
+      if (existing) usedBaseIds.add(existing.id);
+      return { wc, existing };
+    });
+
+    const usedHeaders = new Set(
+      matchedEntries
+        .map((e) => e.existing?.header.trim().toLowerCase() ?? "")
+        .filter((h) => h && h !== MANUAL_DATA_INPUT.toLowerCase()),
+    );
+
+    return matchedEntries.map(({ wc, existing }) => {
+      if (existing) {
+        if (draftColumns !== null || existing.header.trim().toLowerCase() !== MANUAL_DATA_INPUT.toLowerCase()) {
+          return existing;
+        }
+        const matched = findMatchedLabel(existing.field, wc.label);
+        if (!matched) return existing;
+        const key = matched.label.trim().toLowerCase();
+        if (usedHeaders.has(key)) return existing;
+        usedHeaders.add(key);
+        return { ...existing, header: matched.label };
+      }
+
+      const matched = findMatchedLabel(wc.field, wc.label);
+      const canUseMatched = matched && !usedHeaders.has(matched.label.trim().toLowerCase());
+      const defaultHeader = canUseMatched ? matched.label : MANUAL_DATA_INPUT;
+      if (canUseMatched) usedHeaders.add(matched.label.trim().toLowerCase());
+      return {
+        id: `col-${wc.id}`,
+        field: wc.field,
+        header: defaultHeader,
+        aliases: [],
+        required: false,
+      };
+    });
+  }, [draftColumns, activeSoftware, currentWorklistCols, customFields]);
+
+  const mappingErrors = useMemo(
     () =>
       activeSoftware
-        ? validateSoftware({ name: activeSoftware.name, columns: currentColumns }, customFields, softwares, activeSoftware.id)
+        ? validateSoftware({ name: activeSoftware.name, columns: currentColumns }, customFields)
         : [],
-    [activeSoftware, currentColumns, customFields, softwares],
+    [activeSoftware, currentColumns, customFields],
+  );
+
+  const worklistErrors = useMemo(
+    () => (currentWorklistCols.some((c) => !c.label.trim()) ? ["Worklist columns: enter a name for every column."] : []),
+    [currentWorklistCols],
   );
 
   const dirty =
@@ -101,17 +146,23 @@ export function TemplatesView() {
     draftColumns !== null ||
     draftWorklistCols !== null;
 
+  const canSave = dirty && worklistErrors.length === 0 && (draftColumns === null || mappingErrors.length === 0);
+
   function handleSwitchSoftware(nextId: string) {
     setSelectedId(nextId);
     setDraftColumns(null);
     setDraftWorklistCols(null);
-    setSoftwareSwitched(true);
+    setSoftwareSwitched(false);
   }
 
   function handleSaveAll() {
     if (!activeSoftware) return;
-    if (errors.length > 0) {
-      toast.error(errors[0]);
+    if (worklistErrors.length > 0) {
+      toast.error(worklistErrors[0]);
+      return;
+    }
+    if (draftColumns !== null && mappingErrors.length > 0) {
+      toast.error(mappingErrors[0]);
       return;
     }
     const cleanColumns = currentColumns.map((c) => ({
@@ -125,12 +176,11 @@ export function TemplatesView() {
       columns: cleanColumns,
       worklistColumns: currentWorklistCols,
     });
-    setWorklistColumns(currentWorklistCols);
     void saveSoftwareToSupabase({
       ...activeSoftware,
       columns: cleanColumns,
+      worklistColumns: currentWorklistCols,
     });
-    void saveWorklistColumnsToSupabase(currentWorklistCols);
     setDraftColumns(null);
     setDraftWorklistCols(null);
     setSoftwareSwitched(false);
@@ -172,7 +222,7 @@ export function TemplatesView() {
                 </Button>
                 <Button
                   type="button"
-                  disabled={!dirty || errors.length > 0}
+                  disabled={!canSave}
                   onClick={handleSaveAll}
                 >
                   <Save className="size-4" aria-hidden /> Save
@@ -203,7 +253,13 @@ export function TemplatesView() {
           </TabsTrigger>
         </TabsList>
         <TabsContent value="worklist">
-          <WorklistColumnsTab isAdmin={isAdmin} />
+          <WorklistColumnsTab
+            columns={currentWorklistCols}
+            mappedColumns={currentColumns}
+            softwareName={activeSoftware?.name}
+            onChangeColumns={setDraftWorklistCols}
+            isAdmin={isAdmin}
+          />
         </TabsContent>
         <TabsContent value="fields">
           <CustomFieldsTab isAdmin={isAdmin} />
@@ -213,10 +269,10 @@ export function TemplatesView() {
             <SoftwareTab
               software={activeSoftware}
               columns={currentColumns}
-              worklistColumns={globalWorklistColumns}
+              worklistColumns={currentWorklistCols}
               onChangeColumns={setDraftColumns}
               customFields={customFields}
-              errors={errors}
+              errors={mappingErrors}
               isAdmin={isAdmin}
             />
           )}

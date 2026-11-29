@@ -3,17 +3,17 @@
 import { useMemo, useState } from "react";
 import { Lock, Plus, RotateCcw, Trash2 } from "lucide-react";
 import { toast } from "sonner";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useDemoStore } from "@/lib/store/demo-store";
-import { saveWorklistColumnsToSupabase } from "@/lib/supabase/templates-sync";
 import { allFields, DEFAULT_WORKLIST_COLUMNS, isManualMapping, uidShort } from "@/lib/templates";
 import type { WorklistColumn } from "@/lib/types";
 
-const MAX_COLUMNS = 20;
+const MAX_COLUMNS = 50;
 
 const FIXED_COLUMNS = [
   { name: "Patient Name", note: "pinned left" },
@@ -29,41 +29,39 @@ const FIXED_COLUMNS = [
   { name: "Actions", note: "edit icon, pinned right" },
 ];
 
-export function WorklistColumnsTab({ isAdmin }: { isAdmin: boolean }) {
-  const saved = useDemoStore((s) => s.worklistColumns);
-  const softwares = useDemoStore((s) => s.softwares);
-  const customFields = useDemoStore((s) => s.customFields);
-  const setWorklistColumns = useDemoStore((s) => s.setWorklistColumns);
+interface WorklistColumnsTabProps {
+  columns: WorklistColumn[];
+  mappedColumns?: { field: string; header: string }[];
+  softwareName?: string;
+  onChangeColumns: (cols: WorklistColumn[]) => void;
+  isAdmin: boolean;
+}
 
-  const [columns, setColumns] = useState<WorklistColumn[]>(saved);
+export function WorklistColumnsTab({
+  columns,
+  mappedColumns = [],
+  softwareName,
+  onChangeColumns,
+  isAdmin,
+}: WorklistColumnsTabProps) {
+  const customFields = useDemoStore((s) => s.customFields);
+
   const [newLabel, setNewLabel] = useState("");
   const [addError, setAddError] = useState<string | null>(null);
   const readOnly = !isAdmin;
 
-  // Fields actively mapped to a template field (not "Manual data input") cannot be deleted.
-  const mappedFields = useMemo(() => {
-    const map = new Map<string, string[]>();
-    for (const sw of softwares) {
-      for (const col of sw.columns) {
-        if (!col.field || isManualMapping(col)) continue;
-        const list = map.get(col.field) ?? [];
-        if (!list.includes(sw.name)) list.push(sw.name);
-        map.set(col.field, list);
-      }
+  // Fields actively mapped to a template field (not "Manual data input") in this software cannot be deleted.
+  const mappedFieldSet = useMemo(() => {
+    const set = new Set<string>();
+    for (const col of mappedColumns) {
+      if (!col.field || isManualMapping(col)) continue;
+      set.add(col.field);
     }
-    return map;
-  }, [softwares]);
-
-  const dirty = JSON.stringify(columns) !== JSON.stringify(saved);
-  const problems = columns.some((c) => !c.label.trim());
+    return set;
+  }, [mappedColumns]);
 
   const patch = (id: string, p: Partial<WorklistColumn>) => {
-    const next = columns.map((c) => (c.id === id ? { ...c, ...p } : c));
-    setColumns(next);
-    if (next.every((c) => c.label.trim())) {
-      setWorklistColumns(next);
-      void saveWorklistColumnsToSupabase(next);
-    }
+    onChangeColumns(columns.map((c) => (c.id === id ? { ...c, ...p } : c)));
   };
 
   function handleAddColumn(e: React.FormEvent) {
@@ -76,24 +74,31 @@ export function WorklistColumnsTab({ isAdmin }: { isAdmin: boolean }) {
     if (columns.length >= MAX_COLUMNS) return setAddError(`Maximum ${MAX_COLUMNS} columns allowed.`);
 
     const matchedField = allFields(customFields).find((f) => f.label.toLowerCase() === label.toLowerCase());
-    const fieldKey = matchedField?.key ?? uidShort("wf");
-    const next = [...columns, { id: uidShort("wc"), label, field: fieldKey, visible: true }];
-    setColumns(next);
-    setWorklistColumns(next);
-    void saveWorklistColumnsToSupabase(next);
+    const fieldKey =
+      matchedField && !columns.some((c) => c.field === matchedField.key)
+        ? matchedField.key
+        : uidShort("wf");
+    onChangeColumns([...columns, { id: uidShort("wc"), label, field: fieldKey, visible: true }]);
     setNewLabel("");
     setAddError(null);
-    toast.success(`Added "${label}" column — now available in Field Mapping`);
+    toast.success(`Added "${label}" column — click Save to apply`);
   }
 
   return (
     <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_18rem]">
       <Card className="gap-0 py-0">
-        <div className="space-y-1 border-b p-5">
-          <h2 className="text-sm font-bold">Worklist columns</h2>
-          <p className="text-[13px] text-muted-foreground">
-            Name each column shown on the Worklist between Claim No and Denial Code. Every column here is automatically available in Field Mapping.
-          </p>
+        <div className="flex flex-wrap items-start justify-between gap-3 border-b p-5">
+          <div className="space-y-1">
+            <h2 className="text-sm font-bold">Worklist columns</h2>
+            <p className="text-[13px] text-muted-foreground">
+              Name each column shown on the Worklist between Claim No and Denial Code. Every column here is automatically available in Field Mapping.
+            </p>
+          </div>
+          {softwareName && (
+            <Badge className="shrink-0 rounded-full border-transparent bg-neutral-950 px-3 py-1 text-xs font-semibold text-white dark:bg-white dark:text-neutral-950">
+              {softwareName} · {columns.length} {columns.length === 1 ? "column" : "columns"}
+            </Badge>
+          )}
         </div>
 
         {!readOnly && (
@@ -131,8 +136,7 @@ export function WorklistColumnsTab({ isAdmin }: { isAdmin: boolean }) {
             </thead>
             <tbody>
               {columns.map((c, i) => {
-                const usedIn = mappedFields.get(c.field) ?? [];
-                const inUse = usedIn.length > 0;
+                const inUse = mappedFieldSet.has(c.field);
                 return (
                   <tr key={c.id} className="border-t align-middle">
                     <td className="px-4 py-2 text-muted-foreground tabular-nums">{i + 1}</td>
@@ -157,12 +161,7 @@ export function WorklistColumnsTab({ isAdmin }: { isAdmin: boolean }) {
                                 aria-label={`Remove worklist column ${i + 1}`}
                                 disabled={inUse}
                                 className={inUse ? "opacity-40" : "hover:text-destructive"}
-                                onClick={() => {
-                                  const next = columns.filter((x) => x.id !== c.id);
-                                  setColumns(next);
-                                  setWorklistColumns(next);
-                                  void saveWorklistColumnsToSupabase(next);
-                                }}
+                                onClick={() => onChangeColumns(columns.filter((x) => x.id !== c.id))}
                               >
                                 <Trash2 />
                               </Button>
@@ -170,7 +169,7 @@ export function WorklistColumnsTab({ isAdmin }: { isAdmin: boolean }) {
                           </TooltipTrigger>
                           <TooltipContent>
                             {inUse
-                              ? `Used in Field Mapping (${usedIn.join(", ")}) — cannot delete`
+                              ? `Used in Field Mapping (${softwareName ?? "this software"}) — cannot delete`
                               : "Delete unused column"}
                           </TooltipContent>
                         </Tooltip>
@@ -197,30 +196,12 @@ export function WorklistColumnsTab({ isAdmin }: { isAdmin: boolean }) {
               variant="ghost"
               size="sm"
               onClick={() => {
-                setColumns(DEFAULT_WORKLIST_COLUMNS);
-                setWorklistColumns(DEFAULT_WORKLIST_COLUMNS);
-                void saveWorklistColumnsToSupabase(DEFAULT_WORKLIST_COLUMNS);
-                toast.info("Reset to default columns");
+                onChangeColumns(DEFAULT_WORKLIST_COLUMNS);
+                toast.info("Reset to default columns — click Save to apply");
               }}
             >
               <RotateCcw aria-hidden /> Reset to defaults
             </Button>
-            <div className="ml-auto flex gap-2">
-              <Button type="button" variant="outline" disabled={!dirty} onClick={() => setColumns(saved)}>
-                Discard
-              </Button>
-              <Button
-                type="button"
-                disabled={!dirty || problems}
-                onClick={() => {
-                  setWorklistColumns(columns);
-                  void saveWorklistColumnsToSupabase(columns);
-                  toast.success("Worklist columns saved");
-                }}
-              >
-                Save columns
-              </Button>
-            </div>
           </div>
         )}
       </Card>

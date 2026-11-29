@@ -99,7 +99,7 @@ export function requiredHeaders(software: Software): string[] {
   return shownColumns(software).filter((c) => isRequired(c)).map((c) => c.header);
 }
 export const optionalHeaders = (software: Software) => shownColumns(software).filter((c) => !isRequired(c)).map((c) => c.header);
-export const isRequired = (c: SoftwareColumn) => c.required || (REQUIRED_FIELD_KEYS as readonly string[]).includes(c.field);
+export const isRequired = (c: SoftwareColumn) => c.required;
 
 /** header -> field type, for formatting preview cells. */
 export function headerTypes(software: Software, custom: CustomField[]): Record<string, FieldType> {
@@ -135,11 +135,6 @@ export function validateSoftware(
     }
     if (!c.field.trim()) errors.push(`Column ${row}: choose which field it maps to.`);
   });
-  for (const key of REQUIRED_FIELD_KEYS) {
-    if (!shownColumns(software).some((c) => c.field === key)) {
-      errors.push(`Map a column to ${BUILT_IN_FIELDS.find((f) => f.key === key)!.label}: every claim needs it.`);
-    }
-  }
   return errors;
 }
 

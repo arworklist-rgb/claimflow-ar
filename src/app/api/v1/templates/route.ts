@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { createSupabaseAdminClient, createSupabaseServerClient } from "@/lib/supabase/server";
 import { handleApiError, ok, parseJsonBody } from "@/server/api/response";
 import { requireAuth, requirePermission, writeAuditLog } from "@/server/auth/rbac";
 
@@ -56,8 +56,18 @@ export async function GET() {
     if (customFields.error) throw customFields.error;
     if (worklistColumns.error) throw worklistColumns.error;
 
+    // Deduplicate by case-insensitive name (keeping the most recently updated row).
+    const dedupedSoftwares = new Map<string, (typeof softwares.data)[number]>();
+    for (const sw of softwares.data ?? []) {
+      const key = String(sw.name ?? "").trim().toLowerCase();
+      const prev = dedupedSoftwares.get(key);
+      if (!prev || new Date(sw.updated_at ?? 0).getTime() >= new Date(prev.updated_at ?? 0).getTime()) {
+        dedupedSoftwares.set(key, sw);
+      }
+    }
+
     return ok({
-      softwares: softwares.data ?? [],
+      softwares: Array.from(dedupedSoftwares.values()),
       customFields: customFields.data ?? [],
       worklistColumns: worklistColumns.data ?? [],
     });
@@ -72,7 +82,7 @@ export async function POST(req: Request) {
     requirePermission(ctx, "templates.manage");
 
     const body = await parseJsonBody(req, postBodySchema);
-    const supabase = await createSupabaseServerClient();
+    const supabase = createSupabaseAdminClient();
 
     if (body.action === "worklist_columns") {
       const { error: delError } = await supabase
@@ -82,13 +92,20 @@ export async function POST(req: Request) {
       if (delError) throw delError;
 
       if (body.columns.length > 0) {
-        const rows = body.columns.map((c) => ({
-          organization_id: ctx.organizationId,
-          field_key: c.field_key,
-          label: c.label,
-          visible: c.visible,
-          sort_order: c.sort_order,
-        }));
+        const seenKeys = new Set<string>();
+        const rows = body.columns
+          .filter((c) => {
+            if (seenKeys.has(c.field_key)) return false;
+            seenKeys.add(c.field_key);
+            return true;
+          })
+          .map((c, idx) => ({
+            organization_id: ctx.organizationId,
+            field_key: c.field_key,
+            label: c.label,
+            visible: c.visible,
+            sort_order: idx,
+          }));
         const { error: insError } = await supabase.from("worklist_columns").insert(rows);
         if (insError) throw insError;
       }
@@ -132,12 +149,25 @@ export async function POST(req: Request) {
       return ok(data, 201);
     }
 
+    let targetId = body.id;
+    if (!targetId) {
+      const { data: existing } = await supabase
+        .from("software_templates")
+        .select("id")
+        .eq("organization_id", ctx.organizationId)
+        .ilike("name", body.name.trim())
+        .order("updated_at", { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      if (existing?.id) targetId = existing.id;
+    }
+
     const { data, error } = await supabase
       .from("software_templates")
       .upsert({
-        ...(body.id ? { id: body.id } : {}),
+        ...(targetId ? { id: targetId } : {}),
         organization_id: ctx.organizationId,
-        name: body.name,
+        name: body.name.trim(),
         status: body.status,
         columns_json: body.columns_json,
       })
