@@ -135,6 +135,8 @@ export interface Claim {
   ar2Name?: string;
   /** ISO timestamp when the claim record was created/uploaded. */
   createdAt?: string;
+  archived?: boolean;
+  archivedAt?: string;
   uploadId?: string;
   /** The billing software whose template the claim was uploaded with. */
   softwareId?: string;

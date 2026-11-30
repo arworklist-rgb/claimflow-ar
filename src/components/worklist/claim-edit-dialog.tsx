@@ -15,6 +15,7 @@ import { ageInDays, balanceOf, bucketOfAge, bucketShort } from "@/lib/claims";
 import { parseAmount } from "@/lib/excel/parse";
 import { formatCurrency, formatDateNumeric } from "@/lib/format";
 import { useDemoStore } from "@/lib/store/demo-store";
+import { useAuth } from "@/lib/auth/use-auth";
 import { useCurrentUser } from "@/lib/store/selectors";
 import {
   CLAIM_ACTIONS,
@@ -141,7 +142,9 @@ interface EditFormProps {
 
 function EditForm({ claim, codes, users, now, customFields, onDirtyChange, onCancel, onSaved }: EditFormProps) {
   const currentUser = useCurrentUser();
-  const isAdmin = currentUser.role === "Admin";
+  const { can, fullName } = useAuth();
+  const isAdmin = can("claims.assign") || currentUser.role === "Admin";
+  const actorName = fullName || currentUser.name;
   const updateClaim = useDemoStore((s) => s.updateClaim);
   const patchClaim = useDemoStore((s) => s.patchClaim);
   const assignClaim = useDemoStore((s) => s.assignClaim);
@@ -162,7 +165,8 @@ function EditForm({ claim, codes, users, now, customFields, onDirtyChange, onCan
     denialCodes.join("|") !== claim.denialCodes.join("|") ||
     paidAmount.trim() !== (claim.paidAmount === undefined ? "" : String(claim.paidAmount)) ||
     transactionBy.trim() !== (claim.transactionBy ?? "") ||
-    (isAdmin && (ar1 !== claim.ar1UserId || ar2 !== claim.ar2UserId)) ||
+    ar2 !== claim.ar2UserId ||
+    (isAdmin && ar1 !== claim.ar1UserId) ||
     comment.trim() !== "";
 
   // Keep the parent's "Discard changes?" guard in step with the form.
@@ -173,17 +177,15 @@ function EditForm({ claim, codes, users, now, customFields, onDirtyChange, onCan
   const save = (e: React.FormEvent) => {
     e.preventDefault();
     if (!dirty) return;
-    updateClaim(claim.id, { action, comment, actionDate }, currentUser.name);
+    updateClaim(claim.id, { action, comment, actionDate }, actorName);
     patchClaim(claim.id, {
       submittedStatus: submitted,
       transactionBy: transactionBy.trim() || undefined,
       paidAmount: parseAmount(paidAmount.trim()),
       denialCodes,
     });
-    if (isAdmin) {
-      if (ar1 !== claim.ar1UserId) assignClaim(claim.id, "ar1", ar1 ?? null, currentUser.name);
-      if (ar2 !== claim.ar2UserId) assignClaim(claim.id, "ar2", ar2 ?? null, currentUser.name);
-    }
+    if (isAdmin && ar1 !== claim.ar1UserId) assignClaim(claim.id, "ar1", ar1 ?? null, actorName);
+    if (ar2 !== claim.ar2UserId) assignClaim(claim.id, "ar2", ar2 ?? null, actorName);
     toast.success("Claim updated");
     onSaved();
   };
@@ -298,17 +300,13 @@ function EditForm({ claim, codes, users, now, customFields, onDirtyChange, onCan
             </Field>
 
             <Field label="AR Level 2">
-              {isAdmin ? (
-                <div className="rounded-lg border bg-card px-1 py-0.5">
-                  <AssigneeCell label="AR Level 2" users={users} value={ar2} onChange={(id) => setAr2(id ?? undefined)} />
-                </div>
-              ) : (
-                <ReadOnlyStaff user={userOf(claim.ar2UserId)} />
-              )}
+              <div className="rounded-lg border bg-card px-1 py-0.5">
+                <AssigneeCell label="AR Level 2" users={users} value={ar2} onChange={(id) => setAr2(id ?? undefined)} />
+              </div>
             </Field>
             {!isAdmin && (
               <p className="text-xs text-muted-foreground sm:col-span-2">
-                AR Level 1 and AR Level 2 are set automatically from who uploads the claim. Only admins can reassign them.
+                AR Level 1 is set automatically from who uploads the claim. Only admins can reassign it.
               </p>
             )}
 

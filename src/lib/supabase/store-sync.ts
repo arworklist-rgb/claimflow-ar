@@ -30,6 +30,7 @@ export async function hydrateAllFromSupabase(force = false): Promise<void> {
           npi?: string | null;
           status: "Active" | "Inactive";
           software_template_id?: string | null;
+          user_practices?: Array<{ user_id: string }>;
           created_at: string;
         }>
       >("/api/v1/practices");
@@ -41,7 +42,7 @@ export async function hydrateAllFromSupabase(force = false): Promise<void> {
           npi: r.npi ?? undefined,
           softwareId: r.software_template_id ?? undefined,
           status: r.status,
-          userIds: [],
+          userIds: Array.isArray(r.user_practices) ? r.user_practices.map((up) => up.user_id) : [],
           createdAt: r.created_at,
         }));
         useDemoStore.setState({ practices });
@@ -82,6 +83,11 @@ export async function hydrateAllFromSupabase(force = false): Promise<void> {
             transactionBy: r.transaction_by ? String(r.transaction_by) : undefined,
             paidOn: r.paid_on ? String(r.paid_on) : undefined,
             createdAt: r.created_at ? String(r.created_at) : undefined,
+            softwareId: r.software_template_id ? String(r.software_template_id) : undefined,
+            archived: Boolean((r.extra_fields as Record<string, unknown> | undefined)?.__archived),
+            archivedAt: (r.extra_fields as Record<string, unknown> | undefined)?.__archivedAt
+              ? String((r.extra_fields as Record<string, unknown>).__archivedAt)
+              : undefined,
             extra: (r.extra_fields as Record<string, string>) ?? undefined,
             history: [],
           };

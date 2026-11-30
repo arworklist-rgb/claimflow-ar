@@ -18,6 +18,7 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { UserAvatar } from "@/components/shared/user-avatar";
 import { useDemoStore } from "@/lib/store/demo-store";
+import { saveSoftwareToSupabase } from "@/lib/supabase/templates-sync";
 import type { Practice, Status } from "@/lib/types";
 
 interface PracticeDialogProps {
@@ -166,6 +167,7 @@ function PracticeForm({ practice, onDone }: { practice: Practice | null; onDone:
                   if (!trimmedSw) return;
                   const createdSw = addSoftware(trimmedSw, softwareId || activeSoftwares[0]?.id);
                   setSoftwareId(createdSw.id);
+                  void saveSoftwareToSupabase(createdSw);
                   setNewSoftwareName("");
                   setAddingSoftware(false);
                   toast.success(`Added billing software "${createdSw.name}"`);

@@ -113,22 +113,37 @@ export function TemplatesView() {
       return { wc, existing };
     });
 
+    const validTemplateLabelMap = new Map<string, string>();
+    for (const f of availableFields) {
+      const key = f.label.trim().toLowerCase();
+      if (key && !validTemplateLabelMap.has(key)) validTemplateLabelMap.set(key, f.label);
+    }
+
     const usedHeaders = new Set(
       matchedEntries
         .map((e) => e.existing?.header.trim().toLowerCase() ?? "")
-        .filter((h) => h && h !== MANUAL_DATA_INPUT.toLowerCase()),
+        .filter((h) => h && h !== MANUAL_DATA_INPUT.toLowerCase() && validTemplateLabelMap.has(h)),
     );
 
     return matchedEntries.map(({ wc, existing }) => {
       if (existing) {
         const synced = draftColumns === null && existing.field !== wc.field ? { ...existing, field: wc.field } : existing;
-        if (draftColumns !== null || synced.header.trim().toLowerCase() !== MANUAL_DATA_INPUT.toLowerCase()) {
+        const headerKey = synced.header.trim().toLowerCase();
+        const canonicalHeader = validTemplateLabelMap.get(headerKey);
+        const isStaleHeader =
+          draftColumns === null &&
+          headerKey !== MANUAL_DATA_INPUT.toLowerCase() &&
+          !canonicalHeader;
+        if (draftColumns !== null || (headerKey !== MANUAL_DATA_INPUT.toLowerCase() && !isStaleHeader)) {
+          if (draftColumns === null && canonicalHeader && synced.header !== canonicalHeader) {
+            return { ...synced, header: canonicalHeader };
+          }
           return synced;
         }
         const matched = findMatchedLabel(synced.field, wc.label);
-        if (!matched) return synced;
+        if (!matched) return isStaleHeader ? { ...synced, header: MANUAL_DATA_INPUT } : synced;
         const key = matched.label.trim().toLowerCase();
-        if (usedHeaders.has(key)) return synced;
+        if (usedHeaders.has(key)) return isStaleHeader ? { ...synced, header: MANUAL_DATA_INPUT } : synced;
         usedHeaders.add(key);
         return { ...synced, header: matched.label };
       }

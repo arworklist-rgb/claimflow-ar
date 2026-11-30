@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { createSupabaseAdminClient } from "@/lib/supabase/server";
 import { handleApiError, ok, parseJsonBody } from "@/server/api/response";
 import { requireAuth, requirePermission, writeAuditLog } from "@/server/auth/rbac";
 
@@ -11,16 +11,17 @@ const createPracticeSchema = z.object({
   npi: z.string().max(20).optional(),
   software_template_id: pgUuid().nullable().optional(),
   status: z.enum(["Active", "Inactive"]).optional().default("Active"),
+  user_ids: z.array(pgUuid()).optional(),
 });
 
 export async function GET() {
   try {
     const ctx = await requireAuth();
-    const supabase = await createSupabaseServerClient();
+    const supabase = createSupabaseAdminClient();
 
     const { data, error } = await supabase
       .from("practices")
-      .select("*")
+      .select("*, user_practices ( user_id )")
       .eq("organization_id", ctx.organizationId)
       .is("deleted_at", null)
       .order("name", { ascending: true });
@@ -38,15 +39,23 @@ export async function POST(req: Request) {
     requirePermission(ctx, "practices.manage");
 
     const body = await parseJsonBody(req, createPracticeSchema);
-    const supabase = await createSupabaseServerClient();
+    const { user_ids, ...practiceFields } = body;
+    const supabase = createSupabaseAdminClient();
 
     const { data, error } = await supabase
       .from("practices")
-      .insert({ ...body, organization_id: ctx.organizationId })
+      .insert({ ...practiceFields, organization_id: ctx.organizationId })
       .select()
       .single();
 
     if (error) throw error;
+
+    if (user_ids && user_ids.length > 0) {
+      const { error: upErr } = await supabase
+        .from("user_practices")
+        .insert(user_ids.map((user_id) => ({ user_id, practice_id: data.id })));
+      if (upErr) throw upErr;
+    }
 
     await writeAuditLog({
       organizationId: ctx.organizationId,

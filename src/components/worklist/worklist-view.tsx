@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useMemo, useState } from "react";
-import { ChevronDown, ClipboardList, Download, FileDown, Pencil, Plus, Upload } from "lucide-react";
+import { Archive, ChevronDown, ClipboardList, Download, FileDown, Pencil, Plus, Upload } from "lucide-react";
 import { toast } from "sonner";
 import { useAuth } from "@/lib/auth/use-auth";
 import { ActionPopupDialog } from "./action-popup-dialog";
@@ -12,6 +12,7 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Checkbox } from "@/components/ui/checkbox";
+import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
@@ -37,7 +38,7 @@ import { downloadSoftwareTemplate } from "@/lib/excel/software-template";
 import { parseAmount } from "@/lib/excel/parse";
 import { formatCurrency, formatDate, formatDateNumeric, pluralize } from "@/lib/format";
 import { codeSortKey } from "@/lib/denial-codes";
-import { claimFieldText, fieldDef } from "@/lib/templates";
+import { claimFieldText, fieldDef, isManualMapping } from "@/lib/templates";
 import { ALL_PRACTICES, useDemoStore } from "@/lib/store/demo-store";
 import { useCurrentUser } from "@/lib/store/selectors";
 import { useStoreHydrated } from "@/lib/store/use-store-hydrated";
@@ -66,6 +67,8 @@ export function WorklistView() {
   const users = useDemoStore((s) => s.users);
   const updateClaim = useDemoStore((s) => s.updateClaim);
   const patchClaim = useDemoStore((s) => s.patchClaim);
+  const setClaimExtraField = useDemoStore((s) => s.setClaimExtraField);
+  const archiveClaims = useDemoStore((s) => s.archiveClaims);
   const setClaimDenialCodes = useDemoStore((s) => s.setClaimDenialCodes);
   const globalWorklistColumns = useDemoStore((s) => s.worklistColumns);
   const customFields = useDemoStore((s) => s.customFields);
@@ -81,6 +84,10 @@ export function WorklistView() {
   const [submitted, setSubmitted] = useState("all");
   const [assignee, setAssignee] = useState("all");
   const [hideClosed, setHideClosed] = useState(true);
+  const [showArchived, setShowArchived] = useState(false);
+  const [dateFrom, setDateFrom] = useState("");
+  const [dateTo, setDateTo] = useState("");
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
   const [denialFilter, setDenialFilter] = useState<string[]>([]);
   // The claim open in the edit popup. Rows no longer open anything on click; only the edit icon does.
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -90,13 +97,12 @@ export function WorklistView() {
   const defaultPracticeId = practices.find((p) => p.status === "Active")?.id ?? practices[0]?.id ?? ALL_PRACTICES;
   const practiceFilter = practices.some((p) => p.id === selectedPracticeId) ? selectedPracticeId : defaultPracticeId;
   const selectedPractice = practices.find((p) => p.id === practiceFilter);
-  const selectedSoftwareId = useDemoStore((s) => s.selectedSoftwareId);
   const tiedSoftware = selectedPractice?.softwareId
     ? softwares.find((sw) => sw.id === selectedPractice.softwareId)
     : undefined;
   const activeSoftware =
     tiedSoftware ??
-    (selectedSoftwareId ? softwares.find((sw) => sw.id === selectedSoftwareId) : undefined) ??
+    softwares.find((sw) => sw.name.toLowerCase().includes("standard")) ??
     softwares[0];
   const worklistColumns = useMemo(() => {
     if (activeSoftware?.worklistColumns?.length) return activeSoftware.worklistColumns;
@@ -113,12 +119,15 @@ export function WorklistView() {
       claims.filter((c) => {
         if (practiceFilter === ALL_PRACTICES) return true;
         if (c.practiceId !== practiceFilter) return false;
-        if (tiedSoftware && c.softwareId && c.softwareId !== tiedSoftware.id) return false;
+        if (activeSoftware && c.softwareId && c.softwareId !== activeSoftware.id) return false;
         return true;
       }),
-    [claims, practiceFilter, tiedSoftware],
+    [claims, practiceFilter, activeSoftware],
   );
-  const bucketScope = useMemo(() => scoped.filter((c) => !(hideClosed && isClosed(c))), [scoped, hideClosed]);
+  const bucketScope = useMemo(
+    () => scoped.filter((c) => !(hideClosed && isClosed(c)) && (showArchived || !c.archived)),
+    [scoped, hideClosed, showArchived],
+  );
   const responsibleParties = useMemo(() => [...new Set(scoped.map((c) => c.responsible).filter(Boolean))].sort(), [scoped]);
   const responsibleFilter = responsible === "all" || responsibleParties.includes(responsible) ? responsible : "all";
 
@@ -159,6 +168,27 @@ export function WorklistView() {
       const def = fieldDef(wc.field, customFields);
       const type = def?.type ?? "text";
       const base = { id: wc.id, header: wc.label || def?.label || "Column" };
+      const mappedCol =
+        activeSoftware?.columns.find((col) => col.id === `col-${wc.id}`) ??
+        activeSoftware?.columns.find((col) => col.field === wc.field);
+      const isManual = mappedCol ? isManualMapping(mappedCol) : !def;
+      if (isManual) {
+        const manualVal = (c: Claim) => c.extra?.[wc.field] ?? claimFieldText(c, wc.field);
+        return {
+          ...base,
+          sortValue: manualVal,
+          className: nowrap,
+          cell: (c) => (
+            <InlineTextCell
+              label={wc.label || "Manual data input"}
+              placeholder="Enter value"
+              value={manualVal(c)}
+              display={textCell(manualVal(c))}
+              onCommit={(text) => setClaimExtraField(c.id, wc.field, text)}
+            />
+          ),
+        };
+      }
       switch (wc.field) {
         case "aging":
           return {
@@ -237,14 +267,6 @@ export function WorklistView() {
             </p>
           </div>
         ),
-      },
-      {
-        id: "claimId",
-        header: "Claim No",
-        stickyLeft: 208,
-        sortValue: (c) => c.claimId,
-        className: cn(mono, nowrap, "w-36 min-w-36"),
-        cell: (c) => c.claimId,
       },
       ...worklistColumns.filter((wc) => wc.visible).map(dataColumn),
       {
@@ -357,24 +379,54 @@ export function WorklistView() {
       },
       {
         id: "edit",
-        header: "Actions",
+        header: (
+          <span className="inline-flex items-center gap-2">
+            <Checkbox
+              aria-label="Select all claims"
+              checked={bucketScope.length > 0 && bucketScope.every((c) => selectedIds.has(c.id))}
+              onCheckedChange={(v) => {
+                setSelectedIds((prev) => {
+                  const next = new Set(prev);
+                  if (v === true) bucketScope.forEach((c) => next.add(c.id));
+                  else bucketScope.forEach((c) => next.delete(c.id));
+                  return next;
+                });
+              }}
+            />
+            <span>Actions</span>
+          </span>
+        ),
         stickyRight: true,
         headClassName: "text-center",
-        className: "w-16 text-center",
+        className: "w-24 text-center",
         cell: (c) => (
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <Button variant="ghost" size="icon-sm" aria-label={`Edit claim ${c.claimId}`} onClick={() => setEditingId(c.id)}>
-                <Pencil />
-              </Button>
-            </TooltipTrigger>
-            <TooltipContent>Edit claim</TooltipContent>
-          </Tooltip>
+          <div className="inline-flex items-center gap-1">
+            <Checkbox
+              aria-label={`Flag claim ${c.claimId} to archive`}
+              checked={selectedIds.has(c.id)}
+              onCheckedChange={(v) => {
+                setSelectedIds((prev) => {
+                  const next = new Set(prev);
+                  if (v === true) next.add(c.id);
+                  else next.delete(c.id);
+                  return next;
+                });
+              }}
+            />
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button variant="ghost" size="icon-sm" aria-label={`Edit claim ${c.claimId}`} onClick={() => setEditingId(c.id)}>
+                  <Pencil />
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent>Edit claim</TooltipContent>
+            </Tooltip>
+          </div>
         ),
       },
     ];
   // eslint-disable-next-line react-hooks/exhaustive-deps -- userName and changeAction only read `users` / `currentUser`
-  }, [denialCodes, now, users, patchClaim, setClaimDenialCodes, updateClaim, currentUser, worklistColumns, customFields]);
+  }, [denialCodes, now, users, patchClaim, setClaimExtraField, setClaimDenialCodes, updateClaim, currentUser, worklistColumns, activeSoftware, customFields, bucketScope, selectedIds]);
 
   const table = useDataTable({
     data: bucketScope,
@@ -390,8 +442,10 @@ export function WorklistView() {
         (assigneeFilter === "none"
           ? !c.ar1UserId && !c.ar2UserId
           : c.ar1UserId === assigneeFilter || c.ar2UserId === assigneeFilter)) &&
-      (denialFilterLive.length === 0 || denialFilterLive.some((code) => c.denialCodes.includes(code))),
-    filterKey: `${practiceFilter}|${bucket}|${responsibleFilter}|${actionFilter}|${submitted}|${assigneeFilter}|${denialFilterLive.join(",")}|${hideClosed}`,
+      (denialFilterLive.length === 0 || denialFilterLive.some((code) => c.denialCodes.includes(code))) &&
+      (!dateFrom || (Boolean(c.dos) && c.dos.slice(0, 10) >= dateFrom)) &&
+      (!dateTo || (Boolean(c.dos) && c.dos.slice(0, 10) <= dateTo)),
+    filterKey: `${practiceFilter}|${bucket}|${responsibleFilter}|${actionFilter}|${submitted}|${assigneeFilter}|${denialFilterLive.join(",")}|${hideClosed}|${showArchived}|${dateFrom}|${dateTo}`,
     initialSort: { id: "patient", dir: "asc" },
     initialPageSize: 25,
   });
@@ -561,6 +615,61 @@ export function WorklistView() {
                     Hide Paid and closed
                   </Label>
                 </div>
+                <div className="flex h-9 items-center gap-2 rounded-md border bg-card px-3">
+                  <Checkbox id="show-archived" checked={showArchived} onCheckedChange={(v) => setShowArchived(v === true)} />
+                  <Label htmlFor="show-archived" className="cursor-pointer whitespace-nowrap">
+                    Show Archived
+                  </Label>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-xs font-semibold text-muted-foreground whitespace-nowrap">Date Range:</span>
+                  <Label htmlFor="wl-date-from" className="text-xs text-muted-foreground">
+                    From
+                  </Label>
+                  <Input
+                    id="wl-date-from"
+                    type="date"
+                    value={dateFrom}
+                    onChange={(e) => setDateFrom(e.target.value)}
+                    className="h-9 w-36 bg-card text-xs"
+                  />
+                  <Label htmlFor="wl-date-to" className="text-xs text-muted-foreground">
+                    To
+                  </Label>
+                  <Input
+                    id="wl-date-to"
+                    type="date"
+                    value={dateTo}
+                    onChange={(e) => setDateTo(e.target.value)}
+                    className="h-9 w-36 bg-card text-xs"
+                  />
+                </div>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="ml-auto h-9 bg-card"
+                  disabled={selectedIds.size === 0}
+                  onClick={() => {
+                    const ids = [...selectedIds];
+                    const allArchived = ids.every((id) => claims.find((c) => c.id === id)?.archived);
+                    const nextArchived = !allArchived;
+                    archiveClaims(ids, nextArchived);
+                    setSelectedIds(new Set());
+                    toast.success(
+                      nextArchived
+                        ? `Archived ${ids.length} ${pluralize(ids.length, "claim")}`
+                        : `Unarchived ${ids.length} ${pluralize(ids.length, "claim")}`,
+                    );
+                  }}
+                >
+                  <Archive className="size-4" aria-hidden />
+                  {selectedIds.size > 0 && [...selectedIds].every((id) => claims.find((c) => c.id === id)?.archived)
+                    ? `Unarchive (${selectedIds.size})`
+                    : selectedIds.size > 0
+                      ? `Archive (${selectedIds.size})`
+                      : "Archive"}
+                </Button>
               </>
             }
           />

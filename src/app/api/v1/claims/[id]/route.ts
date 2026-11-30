@@ -1,7 +1,9 @@
 import { z } from "zod";
-import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { createSupabaseAdminClient } from "@/lib/supabase/server";
 import { ApiError, handleApiError, ok, parseJsonBody } from "@/server/api/response";
 import { requireAuth, requirePermission, requirePracticeAccess, writeAuditLog } from "@/server/auth/rbac";
+
+const pgUuid = () => z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i, "Invalid UUID");
 
 const patchClaimSchema = z.object({
   action: z.string().min(1).optional(),
@@ -11,6 +13,10 @@ const patchClaimSchema = z.object({
   responsible: z.string().max(100).optional(),
   follow_up_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
   escalated: z.boolean().optional(),
+  archived: z.boolean().optional(),
+  ar1_user_id: pgUuid().nullable().optional(),
+  ar2_user_id: pgUuid().nullable().optional(),
+  extra_fields: z.record(z.string(), z.unknown()).optional(),
   comment: z.string().max(2000).optional(),
   action_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
 });
@@ -22,11 +28,11 @@ export async function PATCH(req: Request, context: { params: Promise<{ id: strin
 
     const { id } = await context.params;
     const body = await parseJsonBody(req, patchClaimSchema);
-    const supabase = await createSupabaseServerClient();
+    const supabase = createSupabaseAdminClient();
 
     const { data: existing, error: fetchError } = await supabase
       .from("claims")
-      .select("id, practice_id, billed_amount, paid_amount, action")
+      .select("id, practice_id, billed_amount, paid_amount, action, extra_fields")
       .eq("id", id)
       .eq("organization_id", ctx.organizationId)
       .is("deleted_at", null)
@@ -37,14 +43,27 @@ export async function PATCH(req: Request, context: { params: Promise<{ id: strin
     }
     requirePracticeAccess(ctx, existing.practice_id);
 
-    const { comment, action_date, ...updates } = body;
+    const { comment, action_date, archived, extra_fields, ...updates } = body;
     const nextPaid = updates.paid_amount ?? Number(existing.paid_amount);
     const isSettled = nextPaid >= Number(existing.billed_amount) && Number(existing.billed_amount) > 0;
+    const hasExtraChanges = archived !== undefined || extra_fields !== undefined;
+    const extraUpdate = hasExtraChanges
+      ? {
+          extra_fields: {
+            ...((existing.extra_fields as Record<string, unknown>) ?? {}),
+            ...(extra_fields ?? {}),
+            ...(archived !== undefined
+              ? { __archived: archived, __archivedAt: archived ? new Date().toISOString() : null }
+              : {}),
+          },
+        }
+      : {};
 
     const { data: updated, error: updateError } = await supabase
       .from("claims")
       .update({
         ...updates,
+        ...extraUpdate,
         ...(isSettled && !updates.action ? { action: "Paid and closed", closed_at: new Date().toISOString() } : {}),
       })
       .eq("id", id)

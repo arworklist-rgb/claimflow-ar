@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 import { Building2, ChevronRight, Pencil, Trash2 } from "lucide-react";
 import { toast } from "sonner";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { DataTable } from "@/components/shared/data-table";
@@ -56,8 +57,25 @@ export function PracticesTable({ editing, onEditingChange }: PracticesTableProps
     {
       id: "software",
       header: "Billing Software",
-      sortValue: (p) => (p.softwareId ? softwareById.get(p.softwareId) ?? "" : ""),
-      cell: (p) => <span className="text-sm font-medium">{p.softwareId ? softwareById.get(p.softwareId) ?? "Standard" : "Standard"}</span>,
+      sortValue: (p) =>
+        (p.softwareId ? softwareById.get(p.softwareId) : undefined) ??
+        softwares.find((sw) => sw.name.toLowerCase().includes("standard"))?.name ??
+        softwares[0]?.name ??
+        "",
+      cell: (p) => {
+        const defaultSw =
+          softwares.find((sw) => sw.name.toLowerCase().includes("standard"))?.name ?? softwares[0]?.name;
+        const swName = (p.softwareId ? softwareById.get(p.softwareId) : undefined) ?? defaultSw;
+        return swName ? (
+          <Badge className="rounded-full border-transparent bg-neutral-950 px-3 py-1 text-xs font-semibold text-white dark:bg-white dark:text-neutral-950">
+            {swName}
+          </Badge>
+        ) : (
+          <Badge variant="secondary" className="rounded-full px-3 py-1 text-xs font-medium text-muted-foreground">
+            Not linked
+          </Badge>
+        );
+      },
     },
     { id: "users", header: "Assigned Users", cell: (p) => <AssignedUsers users={usersOf(p)} /> },
     {

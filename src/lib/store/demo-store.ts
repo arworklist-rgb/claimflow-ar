@@ -140,6 +140,8 @@ interface DemoActions {
 
   /** Inline edits from the worklist table (no history entry). */
   patchClaim: (id: string, patch: ClaimPatch) => void;
+  setClaimExtraField: (id: string, key: string, value: string) => void;
+  archiveClaims: (ids: string[], archived?: boolean) => void;
 
   /**
    * Adds new claims (AR 1 = the uploader); a Claim No that already exists for the same practice updates that
@@ -288,6 +290,7 @@ export const useDemoStore = create<DemoState>()(
           npi: practice.npi,
           software_template_id: practice.softwareId && isUuid(practice.softwareId) ? practice.softwareId : null,
           status: practice.status,
+          user_ids: input.userIds.filter(isUuid),
         });
         return practice;
       },
@@ -313,6 +316,7 @@ export const useDemoStore = create<DemoState>()(
             npi: input.npi?.trim() || undefined,
             software_template_id: input.softwareId && isUuid(input.softwareId) ? input.softwareId : null,
             status: input.status,
+            user_ids: input.userIds.filter(isUuid),
           });
         }
       },
@@ -685,15 +689,16 @@ export const useDemoStore = create<DemoState>()(
         }
       },
 
-      assignClaim: (id, slot, userId, by) =>
+      assignClaim: (id, slot, userId, by) => {
         set((s) => {
-          const label = slot === "ar1" ? "AR 1" : "AR 2";
+          const label = slot === "ar1" ? "AR Level 1" : "AR Level 2";
           const who = userId ? (s.users.find((u) => u.id === userId)?.name ?? "someone") : undefined;
           return {
             claims: s.claims.map((c) => {
               if (c.id !== id) return c;
               const field = slot === "ar1" ? "ar1UserId" : "ar2UserId";
-              const next = { ...c, [field]: userId ?? undefined };
+              const nameField = slot === "ar1" ? "ar1Name" : "ar2Name";
+              const next = { ...c, [field]: userId ?? undefined, [nameField]: who };
               if (!by) return next;
               const event: ClaimEvent = {
                 id: uid("ev"),
@@ -707,10 +712,47 @@ export const useDemoStore = create<DemoState>()(
               return { ...next, history: [event, ...(c.history ?? [])] };
             }),
           };
-        }),
+        });
+        if (isUuid(id)) {
+          void syncApi(`/api/v1/claims/${id}`, "PATCH", {
+            [slot === "ar1" ? "ar1_user_id" : "ar2_user_id"]: userId && isUuid(userId) ? userId : null,
+          });
+        }
+      },
 
       patchClaim: (id, patch) =>
         set((s) => ({ claims: s.claims.map((c) => (c.id === id ? { ...c, ...patch } : c)) })),
+
+      setClaimExtraField: (id, key, value) => {
+        const trimmed = value.trim();
+        set((s) => ({
+          claims: s.claims.map((c) => {
+            if (c.id !== id) return c;
+            const nextExtra = { ...(c.extra ?? {}) };
+            if (trimmed) nextExtra[key] = trimmed;
+            else delete nextExtra[key];
+            return { ...c, extra: nextExtra };
+          }),
+        }));
+        if (isUuid(id)) {
+          void syncApi(`/api/v1/claims/${id}`, "PATCH", {
+            extra_fields: { [key]: trimmed || null },
+          });
+        }
+      },
+
+      archiveClaims: (ids, archived = true) => {
+        const target = new Set(ids);
+        const nowIso = archived ? new Date().toISOString() : undefined;
+        set((s) => ({
+          claims: s.claims.map((c) => (target.has(c.id) ? { ...c, archived, archivedAt: nowIso } : c)),
+        }));
+        for (const id of ids) {
+          if (isUuid(id)) {
+            void syncApi(`/api/v1/claims/${id}`, "PATCH", { archived });
+          }
+        }
+      },
 
       updateClaim: (id, update, by) => {
         const claim = get().claims.find((c) => c.id === id);

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { createSupabaseAdminClient } from "@/lib/supabase/server";
 import { ApiError, handleApiError, ok, parseJsonBody } from "@/server/api/response";
 import { requireAuth, requirePermission, writeAuditLog } from "@/server/auth/rbac";
 
@@ -11,6 +11,7 @@ const updatePracticeSchema = z.object({
   npi: z.string().max(20).nullable().optional(),
   software_template_id: pgUuid().nullable().optional(),
   status: z.enum(["Active", "Inactive"]).optional(),
+  user_ids: z.array(pgUuid()).optional(),
 });
 
 export async function PATCH(req: Request, context: { params: Promise<{ id: string }> }) {
@@ -20,11 +21,12 @@ export async function PATCH(req: Request, context: { params: Promise<{ id: strin
 
     const { id } = await context.params;
     const body = await parseJsonBody(req, updatePracticeSchema);
-    const supabase = await createSupabaseServerClient();
+    const { user_ids, ...practiceFields } = body;
+    const supabase = createSupabaseAdminClient();
 
     const { data, error } = await supabase
       .from("practices")
-      .update(body)
+      .update(practiceFields)
       .eq("id", id)
       .eq("organization_id", ctx.organizationId)
       .is("deleted_at", null)
@@ -32,6 +34,17 @@ export async function PATCH(req: Request, context: { params: Promise<{ id: strin
       .single();
 
     if (error || !data) throw new ApiError(404, "NOT_FOUND", "Practice not found.");
+
+    if (user_ids !== undefined) {
+      const { error: delErr } = await supabase.from("user_practices").delete().eq("practice_id", id);
+      if (delErr) throw delErr;
+      if (user_ids.length > 0) {
+        const { error: insErr } = await supabase
+          .from("user_practices")
+          .insert(user_ids.map((user_id) => ({ user_id, practice_id: id })));
+        if (insErr) throw insErr;
+      }
+    }
 
     await writeAuditLog({
       organizationId: ctx.organizationId,
@@ -53,7 +66,7 @@ export async function DELETE(_req: Request, context: { params: Promise<{ id: str
     requirePermission(ctx, "practices.manage");
 
     const { id } = await context.params;
-    const supabase = await createSupabaseServerClient();
+    const supabase = createSupabaseAdminClient();
 
     const { error } = await supabase
       .from("practices")
