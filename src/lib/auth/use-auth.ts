@@ -53,15 +53,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const demoUser = useCurrentUser();
   const [serverUser, setServerUser] = useState<ServerUserPayload | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [settled, setSettled] = useState(false);
 
   useEffect(() => {
-    if (pathname === "/login") {
-      setLoading(false);
-      return;
-    }
-    if (serverUser) {
-      setLoading(false);
+    if (pathname === "/login" || serverUser) {
       return;
     }
 
@@ -77,13 +72,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         // Demo fallback when unauthenticated
       })
       .finally(() => {
-        if (active) setLoading(false);
+        if (active) setSettled(true);
       });
 
     return () => {
       active = false;
     };
   }, [pathname, serverUser]);
+
+  const loading = pathname !== "/login" && !serverUser && !settled;
 
   const value = useMemo<ClientAuthState>(() => {
     const roleKey: RoleKey = serverUser?.roleKey ?? mapDemoRole(demoUser.role);
