@@ -153,12 +153,10 @@ export function WorklistView() {
     setActionPopup({ claim: c, action: next });
   };
 
-  // Patient name and claim no are pinned left (the widths below keep the second one's offset exact), then the data
-  // columns Settings > Upload Templates turns on (each shows the field it is mapped to), then the fixed columns.
+  // Dynamic data columns configured in Worklist Settings (each shows the field it is mapped to), then the fixed columns.
   const columns = useMemo<Column<Claim>[]>(() => {
     const mono = "font-mono text-[13px]";
     const nowrap = "whitespace-nowrap";
-    const sub = "mt-0.5 text-xs text-muted-foreground";
     const dash = <span className="text-muted-foreground">—</span>;
     const textCell = (value?: string) => (value ? value : dash);
     const numberOf = (c: Claim, field: string) => Number.parseFloat(claimFieldText(c, field)) || 0;
@@ -252,22 +250,6 @@ export function WorklistView() {
     };
 
     return [
-      {
-        id: "patient",
-        header: "Patient Name",
-        stickyLeft: 0,
-        sortValue: (c) => c.patientName,
-        className: "w-[13rem] min-w-[13rem] max-w-[13rem]",
-        cell: (c) => (
-          <div className="leading-snug">
-            <p className="truncate font-semibold" title={c.patientName}>{c.patientName || "—"}</p>
-            <p className={cn(sub, "truncate")}>
-              Rec #{c.rec ?? "—"}
-              {c.patientAcctNo && ` · Acct ${c.patientAcctNo}`}
-            </p>
-          </div>
-        ),
-      },
       ...worklistColumns.filter((wc) => wc.visible).map(dataColumn),
       {
         id: "denial",

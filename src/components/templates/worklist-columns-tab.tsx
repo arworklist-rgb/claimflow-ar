@@ -16,7 +16,6 @@ import type { WorklistColumn } from "@/lib/types";
 const MAX_COLUMNS = 50;
 
 const FIXED_COLUMNS = [
-  { name: "Patient Name", note: "pinned left" },
   { name: "Denial Code", note: "picked inside the app" },
   { name: "Comment", note: "latest note on the claim" },
   { name: "Action", note: "edited in the table" },
@@ -90,7 +89,7 @@ export function WorklistColumnsTab({
           <div className="space-y-1">
             <h2 className="text-sm font-bold">Worklist columns</h2>
             <p className="text-[13px] text-muted-foreground">
-              Name each column shown on the Worklist between Patient Name and Denial Code. Every column here is automatically available in Field Mapping.
+              Name each column shown on the Worklist before Denial Code. Every column here is automatically available in Field Mapping.
             </p>
           </div>
           {softwareName && (
