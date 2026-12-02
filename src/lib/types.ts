@@ -239,6 +239,8 @@ export interface Software {
   columns: SoftwareColumn[];
   /** Per-software worklist display & order settings. */
   worklistColumns?: WorklistColumn[];
+  /** Per-software custom template fields. */
+  customFields?: CustomField[];
 }
 
 /** One configurable worklist column: its label, the template field it shows, and whether it's displayed. */

@@ -6,12 +6,19 @@ interface WorklistMetaEntry {
   items: WorklistColumn[];
 }
 
+interface CustomFieldsMetaEntry {
+  __meta: "customFields";
+  items: CustomField[];
+}
+
+type SoftwareMetaEntry = WorklistMetaEntry | CustomFieldsMetaEntry;
+
 interface TemplatesApiResponse {
   softwares: Array<{
     id: string;
     name: string;
     status: "Active" | "Inactive";
-    columns_json: Array<SoftwareColumn | WorklistMetaEntry>;
+    columns_json: Array<SoftwareColumn | SoftwareMetaEntry>;
   }>;
   customFields: Array<{
     id: string;
@@ -55,6 +62,10 @@ export async function hydrateTemplatesFromSupabase(): Promise<void> {
           (item): item is WorklistMetaEntry =>
             typeof item === "object" && item !== null && "__meta" in item && item.__meta === "worklistColumns",
         );
+        const cfMeta = raw.find(
+          (item): item is CustomFieldsMetaEntry =>
+            typeof item === "object" && item !== null && "__meta" in item && item.__meta === "customFields",
+        );
         const cols = raw.filter(
           (item): item is SoftwareColumn =>
             typeof item === "object" && item !== null && !("__meta" in item),
@@ -65,6 +76,7 @@ export async function hydrateTemplatesFromSupabase(): Promise<void> {
           status: s.status,
           columns: cols,
           ...(meta && Array.isArray(meta.items) ? { worklistColumns: meta.items } : {}),
+          ...(cfMeta && Array.isArray(cfMeta.items) ? { customFields: cfMeta.items } : {}),
         };
       });
     }
@@ -97,10 +109,13 @@ export async function hydrateTemplatesFromSupabase(): Promise<void> {
 
 export async function saveSoftwareToSupabase(software: Software): Promise<void> {
   try {
-    const columnsPayload: Array<SoftwareColumn | WorklistMetaEntry> = [
+    const columnsPayload: Array<SoftwareColumn | SoftwareMetaEntry> = [
       ...software.columns,
       ...(software.worklistColumns
         ? [{ __meta: "worklistColumns" as const, items: software.worklistColumns }]
+        : []),
+      ...(software.customFields
+        ? [{ __meta: "customFields" as const, items: software.customFields }]
         : []),
     ];
     const res = await fetch("/api/v1/templates", {

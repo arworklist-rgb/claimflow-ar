@@ -32,8 +32,8 @@ export const REQUIRED_FIELD_KEYS = ["patientName", "claimId", "dos"] as const;
 export const FIELD_TYPE_LABELS: Record<FieldType, string> = {
   text: "Text",
   date: "Date",
-  days: "Number of days",
-  currency: "Currency",
+  days: "Number",
+  currency: "Currency ($)",
 };
 
 export const allFields = (custom: CustomField[]): FieldDef[] => [
@@ -42,6 +42,18 @@ export const allFields = (custom: CustomField[]): FieldDef[] => [
 ];
 
 export const fieldDef = (key: string, custom: CustomField[]): FieldDef | undefined => allFields(custom).find((f) => f.key === key);
+
+/** Resolve a mapped SoftwareColumn's field definition, preferring its selected Template Field header. */
+export function resolveColumnField(col: Pick<SoftwareColumn, "field" | "header">, custom: CustomField[]): FieldDef | undefined {
+  const headerKey = col.header.trim().toLowerCase();
+  if (headerKey && headerKey !== MANUAL_DATA_INPUT.toLowerCase()) {
+    const customMatch = custom.find((c) => c.label.trim().toLowerCase() === headerKey);
+    if (customMatch) return { key: customMatch.key, label: customMatch.label, type: customMatch.type, builtIn: false };
+    const builtInMatch = BUILT_IN_FIELDS.find((f) => f.label.trim().toLowerCase() === headerKey);
+    if (builtInMatch) return builtInMatch;
+  }
+  return fieldDef(col.field, custom);
+}
 
 /** A claim's raw value for a field (built-in or custom), as text. */
 export function claimFieldText(claim: Claim, key: string): string {
@@ -104,7 +116,7 @@ export const isRequired = (c: SoftwareColumn) => c.required;
 /** header -> field type, for formatting preview cells. */
 export function headerTypes(software: Software, custom: CustomField[]): Record<string, FieldType> {
   const out: Record<string, FieldType> = {};
-  for (const c of shownColumns(software)) out[c.header] = fieldDef(c.field, custom)?.type ?? "text";
+  for (const c of shownColumns(software)) out[c.header] = resolveColumnField(c, custom)?.type ?? "text";
   return out;
 }
 

@@ -1,5 +1,5 @@
 import type { CustomField, FieldType, Software } from "@/lib/types";
-import { fieldDef, shownColumns } from "@/lib/templates";
+import { resolveColumnField, shownColumns } from "@/lib/templates";
 import { buildStyledWorkbookFile, downloadFile, type StyledColumn } from "./write";
 
 const DATE = "mm/dd/yyyy";
@@ -23,10 +23,13 @@ function formatFor(field: string, type: FieldType): Pick<StyledColumn, "width" |
 
 /** The columns of a software's template, in order, with the formats its fields need. */
 export function softwareColumns(software: Software, custom: CustomField[]): StyledColumn[] {
-  return shownColumns(software).map((c) => ({
-    header: c.header,
-    ...formatFor(c.field, fieldDef(c.field, custom)?.type ?? "text"),
-  }));
+  return shownColumns(software).map((c) => {
+    const def = resolveColumnField(c, custom);
+    return {
+      header: c.header,
+      ...formatFor(def?.key ?? c.field, def?.type ?? "text"),
+    };
+  });
 }
 
 const day = (y: number, m: number, d: number) => new Date(Date.UTC(y, m - 1, d));
@@ -73,8 +76,8 @@ const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(
 /** The upload template for a software: its own column names and order, green header row, one example row. */
 export async function buildSoftwareTemplate(software: Software, custom: CustomField[]): Promise<File> {
   const row = shownColumns(software).map((c) => {
-    const def = fieldDef(c.field, custom);
-    return exampleValue(c.field, def?.type ?? "text", def?.label ?? c.header);
+    const def = resolveColumnField(c, custom);
+    return exampleValue(def?.key ?? c.field, def?.type ?? "text", def?.label ?? c.header);
   });
   return buildStyledWorkbookFile(`${slug(software.name)}_worklist_template.xlsx`, "Worklist", softwareColumns(software, custom), [row]);
 }

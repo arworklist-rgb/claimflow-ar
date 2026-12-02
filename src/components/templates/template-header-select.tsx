@@ -2,7 +2,7 @@
 
 import { useMemo } from "react";
 import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectSeparator, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { BUILT_IN_FIELDS, MANUAL_DATA_INPUT } from "@/lib/templates";
+import { MANUAL_DATA_INPUT } from "@/lib/templates";
 import type { CustomField } from "@/lib/types";
 
 interface TemplateHeaderSelectProps {
@@ -15,7 +15,7 @@ interface TemplateHeaderSelectProps {
   className?: string;
 }
 
-/** Dropdown of Built-in Fields and Custom Template Fields (excluding values already mapped on other rows), plus "Manual data input". */
+/** Dropdown of Template Fields (excluding values already mapped on other rows), plus "Manual data input". */
 export function TemplateHeaderSelect({
   value,
   onChange,
@@ -25,7 +25,7 @@ export function TemplateHeaderSelect({
   className,
   ...rest
 }: TemplateHeaderSelectProps) {
-  const { builtInOptions, customOptions, normalizedValue } = useMemo(() => {
+  const { customOptions, normalizedValue } = useMemo(() => {
     const valueLower = value.trim().toLowerCase();
     const usedSet = new Set(
       usedHeaders
@@ -33,17 +33,8 @@ export function TemplateHeaderSelect({
         .filter((h) => h && h !== MANUAL_DATA_INPUT.toLowerCase() && h !== valueLower),
     );
 
-    const builtInLabels: string[] = [];
     const seenLower = new Set<string>();
     const canonicalByLower = new Map<string, string>([[MANUAL_DATA_INPUT.toLowerCase(), MANUAL_DATA_INPUT]]);
-
-    for (const f of BUILT_IN_FIELDS) {
-      const lower = f.label.trim().toLowerCase();
-      if (seenLower.has(lower)) continue;
-      seenLower.add(lower);
-      canonicalByLower.set(lower, f.label);
-      if (!usedSet.has(lower)) builtInLabels.push(f.label);
-    }
 
     const customLabels: string[] = [];
     for (const f of customFields) {
@@ -55,7 +46,6 @@ export function TemplateHeaderSelect({
     }
 
     return {
-      builtInOptions: builtInLabels,
       customOptions: customLabels,
       normalizedValue: canonicalByLower.get(valueLower) ?? value,
     };
@@ -68,24 +58,11 @@ export function TemplateHeaderSelect({
       </SelectTrigger>
       <SelectContent className="max-h-72">
         <SelectItem value={MANUAL_DATA_INPUT}>{MANUAL_DATA_INPUT}</SelectItem>
-        {builtInOptions.length > 0 && (
-          <>
-            <SelectSeparator />
-            <SelectGroup>
-              <SelectLabel>Built-in Fields</SelectLabel>
-              {builtInOptions.map((opt) => (
-                <SelectItem key={opt} value={opt}>
-                  {opt}
-                </SelectItem>
-              ))}
-            </SelectGroup>
-          </>
-        )}
         {customOptions.length > 0 && (
           <>
             <SelectSeparator />
             <SelectGroup>
-              <SelectLabel>Custom Template Fields</SelectLabel>
+              <SelectLabel>Template Fields</SelectLabel>
               {customOptions.map((opt) => (
                 <SelectItem key={opt} value={opt}>
                   {opt}

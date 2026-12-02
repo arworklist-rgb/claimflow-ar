@@ -77,6 +77,7 @@ export interface SoftwareInput {
   status: Status;
   columns: SoftwareColumn[];
   worklistColumns?: WorklistColumn[];
+  customFields?: CustomField[];
 }
 export type HelpContactInput = Omit<HelpContact, "id">;
 
@@ -434,6 +435,9 @@ export const useDemoStore = create<DemoState>()(
           ...(source?.worklistColumns
             ? { worklistColumns: source.worklistColumns.map((w) => ({ ...w, id: uidShort("wc") })) }
             : {}),
+          ...(source?.customFields
+            ? { customFields: source.customFields.map((f) => ({ ...f })) }
+            : {}),
         };
         set((s) => ({ softwares: [...s.softwares, software] }));
         return software;
@@ -448,6 +452,7 @@ export const useDemoStore = create<DemoState>()(
                   status: input.status,
                   columns: input.columns,
                   ...(input.worklistColumns ? { worklistColumns: input.worklistColumns } : {}),
+                  ...(input.customFields ? { customFields: input.customFields } : {}),
                 }
               : x,
           ),

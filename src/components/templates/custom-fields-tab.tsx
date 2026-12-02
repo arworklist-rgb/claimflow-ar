@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { Plus } from "lucide-react";
 import { toast } from "sonner";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -10,26 +11,36 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { pluralize } from "@/lib/format";
 import { useDemoStore } from "@/lib/store/demo-store";
-import { saveCustomFieldToSupabase } from "@/lib/supabase/templates-sync";
-import { allFields, BUILT_IN_FIELDS, FIELD_TYPE_LABELS } from "@/lib/templates";
-import type { CustomField, FieldType } from "@/lib/types";
+import { FIELD_TYPE_LABELS, uidShort } from "@/lib/templates";
+import type { CustomField, FieldType, SoftwareColumn, WorklistColumn } from "@/lib/types";
 
 const TYPES = Object.keys(FIELD_TYPE_LABELS) as FieldType[];
 
-export function CustomFieldsTab({ isAdmin }: { isAdmin: boolean }) {
-  const customFields = useDemoStore((s) => s.customFields);
-  const softwares = useDemoStore((s) => s.softwares);
-  const worklistColumns = useDemoStore((s) => s.worklistColumns);
+interface CustomFieldsTabProps {
+  customFields: CustomField[];
+  softwareName?: string;
+  mappedColumns: SoftwareColumn[];
+  worklistColumns: WorklistColumn[];
+  onChangeCustomFields: (fields: CustomField[]) => void;
+  isAdmin: boolean;
+}
+
+export function CustomFieldsTab({
+  customFields,
+  softwareName,
+  mappedColumns,
+  worklistColumns,
+  onChangeCustomFields,
+  isAdmin,
+}: CustomFieldsTabProps) {
   const claims = useDemoStore((s) => s.claims);
-  const addCustomField = useDemoStore((s) => s.addCustomField);
-  const updateCustomField = useDemoStore((s) => s.updateCustomField);
 
   const [label, setLabel] = useState("");
   const [type, setType] = useState<FieldType>("text");
   const [error, setError] = useState<string | null>(null);
 
   const usage = (f: CustomField) => ({
-    templates: softwares.reduce((n, s) => n + s.columns.filter((c) => c.field === f.key).length, 0),
+    templates: mappedColumns.filter((c) => c.field === f.key).length,
     columns: worklistColumns.filter((c) => c.field === f.key).length,
     claims: claims.filter((c) => c.extra && f.key in c.extra).length,
   });
@@ -38,24 +49,32 @@ export function CustomFieldsTab({ isAdmin }: { isAdmin: boolean }) {
     e.preventDefault();
     const name = label.trim();
     if (!name) return setError("Enter a field name.");
-    if (allFields(customFields).some((f) => f.label.toLowerCase() === name.toLowerCase())) {
+    if (customFields.some((f) => f.label.trim().toLowerCase() === name.toLowerCase())) {
       return setError(`“${name}” is already a field.`);
     }
-    const created = addCustomField(name, type);
-    void saveCustomFieldToSupabase(created);
+    const id = uidShort("cf");
+    const created: CustomField = { id, key: `x_${id.slice(3)}`, label: name, type };
+    onChangeCustomFields([...customFields, created]);
     setLabel("");
     setError(null);
-    toast.success(`${name} added. Map it in a template or a worklist column.`);
+    toast.success(`${name} added — click Save to apply`);
   };
 
   return (
-    <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_18rem]">
+    <div>
       <Card className="gap-0 py-0">
-        <div className="space-y-1 border-b p-5">
-          <h2 className="text-sm font-bold">Template fields</h2>
-          <p className="text-[13px] text-muted-foreground">
-            Extra fields beyond the built-in ones. Once added, a field can be mapped from any software&apos;s template column and shown in a worklist column.
-          </p>
+        <div className="flex flex-wrap items-start justify-between gap-3 border-b p-5">
+          <div className="space-y-1">
+            <h2 className="text-sm font-bold">Template fields</h2>
+            <p className="text-[13px] text-muted-foreground">
+              Define template fields here. Once added, a field can be mapped from any software&apos;s template column and shown in a worklist column.
+            </p>
+          </div>
+          {softwareName && (
+            <Badge className="shrink-0 rounded-full border-transparent bg-neutral-950 px-3 py-1 text-xs font-semibold text-white dark:bg-white dark:text-neutral-950">
+              {softwareName} · {customFields.length} {pluralize(customFields.length, "field")}
+            </Badge>
+          )}
         </div>
 
         {isAdmin && (
@@ -120,8 +139,11 @@ export function CustomFieldsTab({ isAdmin }: { isAdmin: boolean }) {
                         disabled={!isAdmin}
                         onBlur={(e) => {
                           const next = e.target.value.trim();
-                          if (next && next !== f.label) updateCustomField(f.id, { label: next, type: f.type });
-                          else e.target.value = f.label;
+                          if (next && next !== f.label) {
+                            onChangeCustomFields(customFields.map((x) => (x.id === f.id ? { ...x, label: next } : x)));
+                          } else {
+                            e.target.value = f.label;
+                          }
                         }}
                         className="h-9 bg-card"
                       />
@@ -129,7 +151,9 @@ export function CustomFieldsTab({ isAdmin }: { isAdmin: boolean }) {
                     <td className="px-2 py-2">
                       <Select
                         value={f.type}
-                        onValueChange={(v) => updateCustomField(f.id, { label: f.label, type: v as FieldType })}
+                        onValueChange={(v) =>
+                          onChangeCustomFields(customFields.map((x) => (x.id === f.id ? { ...x, type: v as FieldType } : x)))
+                        }
                         disabled={!isAdmin}
                       >
                         <SelectTrigger aria-label={`Type of ${f.label}`} className="h-9 w-full bg-card">
@@ -160,18 +184,6 @@ export function CustomFieldsTab({ isAdmin }: { isAdmin: boolean }) {
             </tbody>
           </table>
         </div>
-      </Card>
-
-      <Card className="gap-3 p-5">
-        <h3 className="text-sm font-bold">Built-in fields</h3>
-        <ul className="space-y-1.5 text-sm">
-          {BUILT_IN_FIELDS.map((f) => (
-            <li key={f.key} className="flex items-baseline justify-between gap-3">
-              <span className="font-medium">{f.label}</span>
-              <span className="text-xs text-muted-foreground">{FIELD_TYPE_LABELS[f.type]}</span>
-            </li>
-          ))}
-        </ul>
       </Card>
     </div>
   );

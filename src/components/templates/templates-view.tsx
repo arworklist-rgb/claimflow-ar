@@ -13,8 +13,8 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useAuth } from "@/lib/auth/use-auth";
 import { useDemoStore } from "@/lib/store/demo-store";
 import { hydrateTemplatesFromSupabase, saveSoftwareToSupabase, saveWorklistColumnsToSupabase } from "@/lib/supabase/templates-sync";
-import { allFields, DEFAULT_WORKLIST_COLUMNS, MANUAL_DATA_INPUT, uidShort, validateSoftware } from "@/lib/templates";
-import type { SoftwareColumn, WorklistColumn } from "@/lib/types";
+import { DEFAULT_WORKLIST_COLUMNS, MANUAL_DATA_INPUT, uidShort, validateSoftware } from "@/lib/templates";
+import type { CustomField, SoftwareColumn, WorklistColumn } from "@/lib/types";
 import { CustomFieldsTab } from "./custom-fields-tab";
 import { SoftwareTab } from "./software-tab";
 import { WorklistColumnsTab } from "./worklist-columns-tab";
@@ -68,18 +68,18 @@ export function TemplatesView() {
   }, [authenticated]);
 
   const softwares = useDemoStore((s) => s.softwares);
-  const customFields = useDemoStore((s) => s.customFields);
+  const globalCustomFields = useDemoStore((s) => s.customFields);
   const globalWorklistColumns = useDemoStore((s) => s.worklistColumns);
   const selectedId = useDemoStore((s) => s.selectedSoftwareId) ?? null;
   const setSelectedId = useDemoStore((s) => s.setSelectedSoftware);
   const addSoftware = useDemoStore((s) => s.addSoftware);
   const updateSoftware = useDemoStore((s) => s.updateSoftware);
-  const setWorklistColumns = useDemoStore((s) => s.setWorklistColumns);
 
   const activeSoftware = softwares.find((x) => x.id === selectedId) ?? softwares[0];
 
   const [draftColumns, setDraftColumns] = useState<SoftwareColumn[] | null>(null);
   const [draftWorklistCols, setDraftWorklistCols] = useState<WorklistColumn[] | null>(null);
+  const [draftCustomFields, setDraftCustomFields] = useState<CustomField[] | null>(null);
   const [softwareSwitched, setSoftwareSwitched] = useState(false);
 
   const [adding, setAdding] = useState(false);
@@ -93,9 +93,14 @@ export function TemplatesView() {
     [draftWorklistCols, activeSoftware, draftColumns, globalWorklistColumns],
   );
 
+  const currentCustomFields = useMemo(
+    () => draftCustomFields ?? activeSoftware?.customFields ?? globalCustomFields,
+    [draftCustomFields, activeSoftware, globalCustomFields],
+  );
+
   const currentColumns = useMemo(() => {
     const base = draftColumns ?? activeSoftware?.columns ?? [];
-    const availableFields = allFields(customFields);
+    const availableFields = currentCustomFields;
     const findMatchedLabel = (field: string, label?: string) => {
       if (label?.trim().toLowerCase() === MANUAL_DATA_INPUT.toLowerCase()) return undefined;
       return (
@@ -160,14 +165,14 @@ export function TemplatesView() {
         required: false,
       };
     });
-  }, [draftColumns, activeSoftware, currentWorklistCols, customFields]);
+  }, [draftColumns, activeSoftware, currentWorklistCols, currentCustomFields]);
 
   const mappingErrors = useMemo(
     () =>
       activeSoftware
-        ? validateSoftware({ name: activeSoftware.name, columns: currentColumns }, customFields)
+        ? validateSoftware({ name: activeSoftware.name, columns: currentColumns }, currentCustomFields)
         : [],
-    [activeSoftware, currentColumns, customFields],
+    [activeSoftware, currentColumns, currentCustomFields],
   );
 
   const worklistErrors = useMemo(
@@ -178,15 +183,18 @@ export function TemplatesView() {
   const dirty =
     softwareSwitched ||
     draftColumns !== null ||
-    draftWorklistCols !== null;
+    draftWorklistCols !== null ||
+    draftCustomFields !== null;
 
   const canSave = dirty && worklistErrors.length === 0 && (draftColumns === null || mappingErrors.length === 0);
 
   function handleSwitchSoftware(nextId: string) {
+    if (nextId === activeSoftware?.id) return;
     setSelectedId(nextId);
     setDraftColumns(null);
     setDraftWorklistCols(null);
-    setSoftwareSwitched(false);
+    setDraftCustomFields(null);
+    setSoftwareSwitched(true);
   }
 
   function handleSaveAll() {
@@ -209,14 +217,18 @@ export function TemplatesView() {
       status: activeSoftware.status,
       columns: cleanColumns,
       worklistColumns: currentWorklistCols,
+      customFields: currentCustomFields,
     });
     void saveSoftwareToSupabase({
       ...activeSoftware,
       columns: cleanColumns,
       worklistColumns: currentWorklistCols,
+      customFields: currentCustomFields,
     });
+    setSelectedId(activeSoftware.id);
     setDraftColumns(null);
     setDraftWorklistCols(null);
+    setDraftCustomFields(null);
     setSoftwareSwitched(false);
     toast.success(`Saved settings for ${activeSoftware.name}`);
   }
@@ -296,7 +308,15 @@ export function TemplatesView() {
           />
         </TabsContent>
         <TabsContent value="fields">
-          <CustomFieldsTab isAdmin={isAdmin} />
+          <CustomFieldsTab
+            key={activeSoftware?.id}
+            customFields={currentCustomFields}
+            softwareName={activeSoftware?.name}
+            mappedColumns={currentColumns}
+            worklistColumns={currentWorklistCols}
+            onChangeCustomFields={setDraftCustomFields}
+            isAdmin={isAdmin}
+          />
         </TabsContent>
         <TabsContent value="software">
           {activeSoftware && (
@@ -305,7 +325,7 @@ export function TemplatesView() {
               columns={currentColumns}
               worklistColumns={currentWorklistCols}
               onChangeColumns={setDraftColumns}
-              customFields={customFields}
+              customFields={currentCustomFields}
               errors={mappingErrors}
               isAdmin={isAdmin}
             />

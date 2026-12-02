@@ -1,7 +1,7 @@
 import { balanceOf, isClosed, normalizeName } from "@/lib/claims";
 import { normalizeDate } from "@/lib/dates";
 import type { Claim, CustomField, Software, User } from "@/lib/types";
-import { shownColumns } from "@/lib/templates";
+import { resolveColumnField, shownColumns } from "@/lib/templates";
 import { softwareColumns } from "./software-template";
 import { PAID_TEMPLATE_COLUMNS } from "./paid-template";
 import { buildStyledWorkbookFile } from "./write";
@@ -75,7 +75,17 @@ export async function buildNewClaimsSample(software: Software, customFields: Cus
     }
     records.push(rec);
   }
-  const rows = records.map((rec) => shownColumns(software).map((c) => rec[c.field] ?? null));
+  const rows = records.map((rec) =>
+    shownColumns(software).map((c) => {
+      const def = resolveColumnField(c, customFields);
+      const key = def?.key ?? c.field;
+      if (key in rec) return rec[key] ?? null;
+      if (def?.type === "date") return utc(isoDaysAgo(between(5, 90)));
+      if (def?.type === "currency") return money(between(10, 300));
+      if (def?.type === "days") return between(1, 90);
+      return `${def?.label ?? c.header} ${between(1, 9)}`;
+    }),
+  );
   const slug = software.name.toLowerCase().replace(/[^a-z0-9]+/g, "").slice(0, 12);
   return buildStyledWorkbookFile(`sample_new_worklist_${slug}_${batch}.xlsx`, "Worklist", softwareColumns(software, customFields), rows);
 }

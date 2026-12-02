@@ -244,7 +244,7 @@ export function WorklistView() {
         };
       }
       if (type === "days") {
-        return { ...base, sortValue: (c) => numberOf(c, wc.field), className: "tabular-nums", cell: (c) => (claimFieldText(c, wc.field) ? `${claimFieldText(c, wc.field)}d` : dash) };
+        return { ...base, sortValue: (c) => numberOf(c, wc.field), className: "tabular-nums", cell: (c) => (claimFieldText(c, wc.field) ? claimFieldText(c, wc.field) : dash) };
       }
       return { ...base, sortValue: (c) => claimFieldText(c, wc.field), className: nowrap, cell: (c) => textCell(claimFieldText(c, wc.field)) };
     };

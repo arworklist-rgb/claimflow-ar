@@ -39,7 +39,8 @@ export function NewClaimsCard({ software }: { software: Software | undefined }) 
   const uploaderId = authenticated ? authUserId : currentUser.id;
   const isAdmin = can("templates.manage");
 
-  const customFields = useDemoStore((s) => s.customFields);
+  const globalCustomFields = useDemoStore((s) => s.customFields);
+  const customFields = software?.customFields ?? globalCustomFields;
 
   // What the chosen software's template looks like: required / optional columns, their other spellings, their types.
   const required = useMemo(() => (software ? requiredHeaders(software) : []), [software]);
