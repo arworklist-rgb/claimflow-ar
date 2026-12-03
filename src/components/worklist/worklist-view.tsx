@@ -38,7 +38,7 @@ import { downloadSoftwareTemplate } from "@/lib/excel/software-template";
 import { parseAmount } from "@/lib/excel/parse";
 import { formatCurrency, formatDate, formatDateNumeric, pluralize } from "@/lib/format";
 import { codeSortKey } from "@/lib/denial-codes";
-import { claimFieldText, fieldDef, isManualMapping } from "@/lib/templates";
+import { claimFieldText, fieldDef, isManualMapping, resolveColumnField } from "@/lib/templates";
 import { ALL_PRACTICES, useDemoStore } from "@/lib/store/demo-store";
 import { useCurrentUser } from "@/lib/store/selectors";
 import { useStoreHydrated } from "@/lib/store/use-store-hydrated";
@@ -104,6 +104,7 @@ export function WorklistView() {
     tiedSoftware ??
     softwares.find((sw) => sw.name.toLowerCase().includes("standard")) ??
     softwares[0];
+  const effectiveCustomFields = activeSoftware?.customFields ?? customFields;
   const worklistColumns = useMemo(() => {
     if (activeSoftware?.worklistColumns?.length) return activeSoftware.worklistColumns;
     if (activeSoftware?.columns?.length) {
@@ -159,35 +160,36 @@ export function WorklistView() {
     const nowrap = "whitespace-nowrap";
     const dash = <span className="text-muted-foreground">—</span>;
     const textCell = (value?: string) => (value ? value : dash);
-    const numberOf = (c: Claim, field: string) => Number.parseFloat(claimFieldText(c, field)) || 0;
 
     /** One configured worklist column: shows the template field it's mapped to, formatted for that field's type. */
     const dataColumn = (wc: WorklistColumn): Column<Claim> => {
-      const def = fieldDef(wc.field, customFields);
-      const type = def?.type ?? "text";
-      const base = { id: wc.id, header: wc.label || def?.label || "Column" };
       const mappedCol =
         activeSoftware?.columns.find((col) => col.id === `col-${wc.id}`) ??
         activeSoftware?.columns.find((col) => col.field === wc.field);
+      const def = mappedCol ? resolveColumnField(mappedCol, effectiveCustomFields) : fieldDef(wc.field, effectiveCustomFields);
+      const type = def?.type ?? "text";
+      const fieldKey = def?.key ?? wc.field;
+      const base = { id: wc.id, header: wc.label || def?.label || "Column" };
       const isManual = mappedCol ? isManualMapping(mappedCol) : !def;
+      const readValue = (c: Claim) =>
+        c.extra?.[wc.field] ?? (def ? c.extra?.[def.key] : undefined) ?? claimFieldText(c, fieldKey);
       if (isManual) {
-        const manualVal = (c: Claim) => c.extra?.[wc.field] ?? claimFieldText(c, wc.field);
         return {
           ...base,
-          sortValue: manualVal,
+          sortValue: readValue,
           className: nowrap,
           cell: (c) => (
             <InlineTextCell
               label={wc.label || "Manual data input"}
               placeholder="Enter value"
-              value={manualVal(c)}
-              display={textCell(manualVal(c))}
+              value={readValue(c)}
+              display={textCell(readValue(c))}
               onCommit={(text) => setClaimExtraField(c.id, wc.field, text)}
             />
           ),
         };
       }
-      switch (wc.field) {
+      switch (fieldKey) {
         case "aging":
           return {
             ...base,
@@ -224,29 +226,31 @@ export function WorklistView() {
             ),
           };
         case "patientName":
-          return { ...base, sortValue: (c) => c.patientName, className: nowrap, cell: (c) => <span className="font-medium">{textCell(c.patientName)}</span> };
+          return { ...base, sortValue: readValue, className: nowrap, cell: (c) => <span className="font-medium">{textCell(readValue(c))}</span> };
         case "claimId":
         case "cpt":
         case "patientAcctNo":
         case "account":
-          return { ...base, sortValue: (c) => claimFieldText(c, wc.field), className: cn(mono, nowrap), cell: (c) => textCell(claimFieldText(c, wc.field)) };
+          return { ...base, sortValue: readValue, className: cn(mono, nowrap), cell: (c) => textCell(readValue(c)) };
       }
       if (type === "date") {
-        return { ...base, sortValue: (c) => claimFieldText(c, wc.field), className: cn(nowrap, "tabular-nums"), cell: (c) => (claimFieldText(c, wc.field) ? formatDateNumeric(claimFieldText(c, wc.field)) : dash) };
+        return { ...base, sortValue: readValue, className: cn(nowrap, "tabular-nums"), cell: (c) => (readValue(c) ? formatDateNumeric(readValue(c)) : dash) };
       }
       if (type === "currency") {
+        const readNum = (c: Claim) => Number.parseFloat(readValue(c)) || 0;
         return {
           ...base,
           headClassName: "text-right",
           className: "text-right tabular-nums",
-          sortValue: (c) => numberOf(c, wc.field),
-          cell: (c) => (claimFieldText(c, wc.field) ? formatCurrency(numberOf(c, wc.field)) : dash),
+          sortValue: readNum,
+          cell: (c) => (readValue(c) ? formatCurrency(readNum(c)) : dash),
         };
       }
       if (type === "days") {
-        return { ...base, sortValue: (c) => numberOf(c, wc.field), className: "tabular-nums", cell: (c) => (claimFieldText(c, wc.field) ? claimFieldText(c, wc.field) : dash) };
+        const readNum = (c: Claim) => Number.parseFloat(readValue(c)) || 0;
+        return { ...base, sortValue: readNum, className: "tabular-nums", cell: (c) => (readValue(c) ? readValue(c) : dash) };
       }
-      return { ...base, sortValue: (c) => claimFieldText(c, wc.field), className: nowrap, cell: (c) => textCell(claimFieldText(c, wc.field)) };
+      return { ...base, sortValue: readValue, className: nowrap, cell: (c) => textCell(readValue(c)) };
     };
 
     return [

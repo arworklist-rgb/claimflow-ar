@@ -2,7 +2,7 @@ import type { Claim, CustomField, Practice, Software } from "@/lib/types";
 import { DEFAULT_ACTION } from "@/lib/types";
 import type { PaidFileRow } from "@/lib/claims";
 import { uid } from "@/lib/store/demo-store";
-import { shownColumns } from "@/lib/templates";
+import { resolveColumnField, shownColumns } from "@/lib/templates";
 import { normalizeDate, parseAmount } from "./parse";
 
 /** A whole number of days from a cell, or undefined when blank / not a number (the app then calculates it). */
@@ -11,11 +11,45 @@ function parseDays(value: string | undefined): number | undefined {
   return Number.isFinite(n) ? Math.max(0, Math.round(n)) : undefined;
 }
 
+const BUILT_IN_BY_LABEL: Array<[RegExp, string]> = [
+  [/^patient\s*name$|^patient$/i, "patientName"],
+  [/^claim\s*(no|number|id)$/i, "claimId"],
+  [/^claim\s*date$/i, "claimDate"],
+  [/^(service\s*date|dos|date\s*of\s*service)$/i, "dos"],
+  [/^billed\s*date$/i, "billedDate"],
+  [/^(payer\s*name|payer|responsible|insurance)$/i, "responsible"],
+  [/^provider$/i, "provider"],
+  [/^(account\s*no|account\s*number|account)$/i, "account"],
+  [/^patient\s*acct\s*no$/i, "patientAcctNo"],
+  [/^(procedure|cpt)$/i, "cpt"],
+  [/^(charge|billed\s*amount)$/i, "billedAmount"],
+  [/^balance$/i, "balance"],
+  [/^paid\s*amount$/i, "paidAmount"],
+  [/^aging$/i, "aging"],
+];
+
+function inferBuiltInKey(label: string): string | undefined {
+  const trimmed = label.trim();
+  return BUILT_IN_BY_LABEL.find(([re]) => re.test(trimmed))?.[1];
+}
+
+function formatByType(raw: string, type: CustomField["type"]): string {
+  switch (type) {
+    case "date":
+      return normalizeDate(raw);
+    case "currency":
+      return String(parseAmount(raw) ?? raw);
+    case "days":
+      return String(parseDays(raw) ?? raw);
+    default:
+      return raw;
+  }
+}
+
 /**
  * Convert parsed rows into claims using the chosen billing software's template: each column's value goes to the
- * field that column is mapped to. Claim No is kept as typed (text, leading zeros intact); rows without one are
- * skipped. If two columns feed the same field, the first one with a value wins. Fields the file doesn't give are
- * left empty.
+ * mapped Template Field and its Worklist Column key. Claim No is kept as typed (text, leading zeros intact); if the
+ * template includes a Claim No column, rows without one are skipped.
  */
 export function rowsToClaims(
   rows: Record<string, string>[],
@@ -26,24 +60,34 @@ export function rowsToClaims(
 ): { claims: Claim[]; skipped: number } {
   const claims: Claim[] = [];
   let skipped = 0;
-  for (const row of rows) {
+  const cols = shownColumns(software);
+  const hasClaimNoCol = cols.some((col) => {
+    const def = resolveColumnField(col, customFields);
+    return (def?.key ?? inferBuiltInKey(col.header) ?? col.field) === "claimId";
+  });
+
+  rows.forEach((row, idx) => {
     const v: Record<string, string> = {};
-    for (const col of shownColumns(software)) {
+    const extra: Record<string, string> = {};
+
+    for (const col of cols) {
       const raw = row[col.header]?.trim();
-      if (raw && !(col.field in v)) v[col.field] = raw;
-    }
-    const claimId = v.claimId?.trim();
-    if (!claimId) {
-      skipped++;
-      continue;
+      if (!raw) continue;
+      const def = resolveColumnField(col, customFields);
+      const formatted = def ? formatByType(raw, def.type) : raw;
+
+      // Always store under the Worklist Column key and resolved Template Field key so WorklistView finds it.
+      if (col.field && !(col.field in extra)) extra[col.field] = formatted;
+      if (def && !(def.key in extra)) extra[def.key] = formatted;
+
+      const builtInKey = (def?.builtIn ? def.key : inferBuiltInKey(def?.label ?? col.header)) ?? (!def ? col.field : undefined);
+      if (builtInKey && !(builtInKey in v)) v[builtInKey] = raw;
     }
 
-    const extra: Record<string, string> = {};
-    for (const f of customFields) {
-      const raw = v[f.key];
-      if (!raw) continue;
-      extra[f.key] =
-        f.type === "date" ? normalizeDate(raw) : f.type === "currency" ? String(parseAmount(raw) ?? raw) : f.type === "days" ? String(parseDays(raw) ?? raw) : raw;
+    const claimId = v.claimId?.trim() || (!hasClaimNoCol ? `CLM-${uploadId.slice(-4).toUpperCase()}-${idx + 1}` : "");
+    if (!claimId) {
+      skipped++;
+      return;
     }
 
     claims.push({
@@ -70,7 +114,7 @@ export function rowsToClaims(
       softwareId: software.id,
       extra: Object.keys(extra).length ? extra : undefined,
     });
-  }
+  });
   return { claims, skipped };
 }
 
