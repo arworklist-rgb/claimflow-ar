@@ -2,35 +2,13 @@ import type { Claim, CustomField, Practice, Software } from "@/lib/types";
 import { DEFAULT_ACTION } from "@/lib/types";
 import type { PaidFileRow } from "@/lib/claims";
 import { uid } from "@/lib/store/demo-store";
-import { resolveColumnField, shownColumns } from "@/lib/templates";
+import { inferBuiltInKey, resolveColumnField, shownColumns } from "@/lib/templates";
 import { normalizeDate, parseAmount } from "./parse";
 
 /** A whole number of days from a cell, or undefined when blank / not a number (the app then calculates it). */
 function parseDays(value: string | undefined): number | undefined {
   const n = Number.parseFloat((value ?? "").replace(/[^0-9.-]/g, ""));
   return Number.isFinite(n) ? Math.max(0, Math.round(n)) : undefined;
-}
-
-const BUILT_IN_BY_LABEL: Array<[RegExp, string]> = [
-  [/^patient\s*name$|^patient$/i, "patientName"],
-  [/^claim\s*(no|number|id)$/i, "claimId"],
-  [/^claim\s*date$/i, "claimDate"],
-  [/^(service\s*date|dos|date\s*of\s*service)$/i, "dos"],
-  [/^billed\s*date$/i, "billedDate"],
-  [/^(payer\s*name|payer|responsible|insurance)$/i, "responsible"],
-  [/^provider$/i, "provider"],
-  [/^(account\s*no|account\s*number|account)$/i, "account"],
-  [/^patient\s*acct\s*no$/i, "patientAcctNo"],
-  [/^(procedure|cpt)$/i, "cpt"],
-  [/^(charge|billed\s*amount)$/i, "billedAmount"],
-  [/^balance$/i, "balance"],
-  [/^paid\s*amount$/i, "paidAmount"],
-  [/^aging$/i, "aging"],
-];
-
-function inferBuiltInKey(label: string): string | undefined {
-  const trimmed = label.trim();
-  return BUILT_IN_BY_LABEL.find(([re]) => re.test(trimmed))?.[1];
 }
 
 function formatByType(raw: string, type: CustomField["type"]): string {

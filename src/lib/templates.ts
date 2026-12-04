@@ -52,6 +52,29 @@ export function ensureClaimNoField(fields: CustomField[]): CustomField[] {
   return [{ id: "cf-claim-no", key: "claimId", label: "Claim No", type: "text" }, ...fields];
 }
 
+const BUILT_IN_BY_LABEL: Array<[RegExp, string]> = [
+  [/^patient\s*name$|^patient$/i, "patientName"],
+  [/^claim\s*(no|number|id)$/i, "claimId"],
+  [/^claim\s*date$/i, "claimDate"],
+  [/^(service\s*date|dos|date\s*of\s*service)$/i, "dos"],
+  [/^billed\s*date$/i, "billedDate"],
+  [/^(payer\s*name|payer|responsible|insurance)$/i, "responsible"],
+  [/^provider$/i, "provider"],
+  [/^(account\s*no|account\s*number|account)$/i, "account"],
+  [/^patient\s*acct\s*no$/i, "patientAcctNo"],
+  [/^(procedure|cpt)$/i, "cpt"],
+  [/^(charge|billed\s*amount)$/i, "billedAmount"],
+  [/^balance$/i, "balance"],
+  [/^paid\s*amount$/i, "paidAmount"],
+  [/^aging$/i, "aging"],
+];
+
+/** Map a column/template label to its built-in Claim property key when applicable. */
+export function inferBuiltInKey(label: string): string | undefined {
+  const trimmed = label.trim();
+  return BUILT_IN_BY_LABEL.find(([re]) => re.test(trimmed))?.[1];
+}
+
 /** Resolve a mapped SoftwareColumn's field definition, preferring its selected Template Field header. */
 export function resolveColumnField(col: Pick<SoftwareColumn, "field" | "header">, custom: CustomField[]): FieldDef | undefined {
   const headerKey = col.header.trim().toLowerCase();

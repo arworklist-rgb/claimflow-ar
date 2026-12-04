@@ -38,7 +38,7 @@ import { downloadSoftwareTemplate } from "@/lib/excel/software-template";
 import { parseAmount } from "@/lib/excel/parse";
 import { formatCurrency, formatDate, formatDateNumeric, pluralize } from "@/lib/format";
 import { codeSortKey } from "@/lib/denial-codes";
-import { claimFieldText, fieldDef, isManualMapping, resolveColumnField } from "@/lib/templates";
+import { claimFieldText, fieldDef, inferBuiltInKey, isManualMapping, resolveColumnField } from "@/lib/templates";
 import { ALL_PRACTICES, useDemoStore } from "@/lib/store/demo-store";
 import { useCurrentUser } from "@/lib/store/selectors";
 import { useStoreHydrated } from "@/lib/store/use-store-hydrated";
@@ -169,27 +169,41 @@ export function WorklistView() {
       const def = mappedCol ? resolveColumnField(mappedCol, effectiveCustomFields) : fieldDef(wc.field, effectiveCustomFields);
       const type = def?.type ?? "text";
       const fieldKey = def?.key ?? wc.field;
-      const base = { id: wc.id, header: wc.label || def?.label || "Column" };
       const isManual = mappedCol ? isManualMapping(mappedCol) : !def;
-      const readValue = (c: Claim) =>
-        c.extra?.[wc.field] ?? (def ? c.extra?.[def.key] : undefined) ?? claimFieldText(c, fieldKey);
+      const fallbackBuiltInKey =
+        inferBuiltInKey(def?.label ?? "") ??
+        (mappedCol && !isManual ? inferBuiltInKey(mappedCol.header) : undefined) ??
+        inferBuiltInKey(wc.label);
+      const effectiveKey = def?.builtIn ? def.key : fallbackBuiltInKey ?? fieldKey;
+      const base = { id: wc.id, header: wc.label || def?.label || "Column" };
+      const readValue = (c: Claim) => {
+        const direct = c.extra?.[wc.field] ?? (def ? c.extra?.[def.key] : undefined);
+        if (direct !== undefined && direct !== "") return direct;
+        const byField = claimFieldText(c, fieldKey);
+        if (byField) return byField;
+        return fallbackBuiltInKey ? claimFieldText(c, fallbackBuiltInKey) : "";
+      };
       if (isManual) {
+        const isDateField = fallbackBuiltInKey === "claimDate" || fallbackBuiltInKey === "dos" || fallbackBuiltInKey === "billedDate";
         return {
           ...base,
           sortValue: readValue,
-          className: nowrap,
-          cell: (c) => (
-            <InlineTextCell
-              label={wc.label || "Manual data input"}
-              placeholder="Enter value"
-              value={readValue(c)}
-              display={textCell(readValue(c))}
-              onCommit={(text) => setClaimExtraField(c.id, wc.field, text)}
-            />
-          ),
+          className: cn(nowrap, isDateField && "tabular-nums"),
+          cell: (c) => {
+            const rawVal = readValue(c);
+            return (
+              <InlineTextCell
+                label={wc.label || "Manual data input"}
+                placeholder="Enter value"
+                value={rawVal}
+                display={rawVal ? (isDateField ? formatDateNumeric(rawVal) : rawVal) : dash}
+                onCommit={(text) => setClaimExtraField(c.id, wc.field, text)}
+              />
+            );
+          },
         };
       }
-      switch (fieldKey) {
+      switch (effectiveKey) {
         case "aging":
           return {
             ...base,

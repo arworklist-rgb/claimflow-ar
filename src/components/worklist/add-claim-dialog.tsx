@@ -14,25 +14,34 @@ import { CLAIM_ACTIONS, type ClaimAction } from "@/lib/types";
 export function AddClaimDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (o: boolean) => void }) {
   const { userId } = useAuth();
   const practices = useDemoStore((s) => s.practices);
+  const selectedPracticeId = useDemoStore((s) => s.selectedPracticeId);
   const importNewClaims = useDemoStore((s) => s.importNewClaims);
 
-  const [practiceId, setPracticeId] = useState(practices[0]?.id ?? "");
+  const today = new Date().toISOString().slice(0, 10);
+  const [practiceId, setPracticeId] = useState("");
   const [claimId, setClaimId] = useState("");
+  const [account, setAccount] = useState("");
   const [patientName, setPatientName] = useState("");
-  const [dos, setDos] = useState(new Date().toISOString().slice(0, 10));
+  const [claimDate, setClaimDate] = useState(today);
+  const [dos, setDos] = useState(today);
   const [billedAmount, setBilledAmount] = useState("");
+  const [balance, setBalance] = useState("");
   const [responsible, setResponsible] = useState("Insurance");
   const [action, setAction] = useState<ClaimAction>("New");
 
+  const effectivePracticeId =
+    practiceId || (selectedPracticeId !== "all" ? selectedPracticeId : practices[0]?.id ?? "");
+
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    const practice = practices.find((p) => p.id === practiceId) ?? practices[0];
+    const practice = practices.find((p) => p.id === effectivePracticeId) ?? practices[0];
     if (!practice || !claimId.trim() || !patientName.trim()) {
       toast.error("Practice, Claim No, and Patient Name are required.");
       return;
     }
 
     const amount = Number(billedAmount) || 0;
+    const balanceAmount = balance.trim() ? Number(balance) || 0 : amount;
     const nowIso = new Date().toISOString();
     const newId = uid("clm");
 
@@ -41,18 +50,20 @@ export function AddClaimDialog({ open, onOpenChange }: { open: boolean; onOpenCh
         {
           id: newId,
           claimId: claimId.trim(),
+          account: account.trim() || undefined,
           patientName: patientName.trim(),
-          claimDate: dos,
+          claimDate: claimDate || dos,
           dos,
-          billedDate: dos,
+          billedDate: claimDate || dos,
           responsible,
           provider: "Manual Entry",
           cpt: "99213",
           billedAmount: amount,
-          balance: amount,
+          balance: balanceAmount,
           denialCodes: [],
           practiceId: practice.id,
           practiceName: practice.name,
+          softwareId: practice.softwareId,
           action,
         },
       ],
@@ -71,8 +82,10 @@ export function AddClaimDialog({ open, onOpenChange }: { open: boolean; onOpenCh
 
     toast.success(`Added claim ${claimId.trim()}`);
     setClaimId("");
+    setAccount("");
     setPatientName("");
     setBilledAmount("");
+    setBalance("");
     onOpenChange(false);
   }
 
@@ -87,7 +100,7 @@ export function AddClaimDialog({ open, onOpenChange }: { open: boolean; onOpenCh
 
           <div className="space-y-2">
             <Label>Practice</Label>
-            <Select value={practiceId} onValueChange={setPracticeId}>
+            <Select value={effectivePracticeId} onValueChange={setPracticeId}>
               <SelectTrigger><SelectValue placeholder="Select practice" /></SelectTrigger>
               <SelectContent>
                 {practices.map((p) => (
@@ -103,6 +116,17 @@ export function AddClaimDialog({ open, onOpenChange }: { open: boolean; onOpenCh
               <Input id="add-claim-no" required placeholder="CLM-10099" value={claimId} onChange={(e) => setClaimId(e.target.value)} />
             </div>
             <div className="space-y-2">
+              <Label htmlFor="add-account-no">Account No</Label>
+              <Input id="add-account-no" placeholder="A-20417" value={account} onChange={(e) => setAccount(e.target.value)} />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div className="space-y-2">
+              <Label htmlFor="add-claim-date">Claim Date</Label>
+              <Input id="add-claim-date" type="date" value={claimDate} onChange={(e) => setClaimDate(e.target.value)} />
+            </div>
+            <div className="space-y-2">
               <Label htmlFor="add-dos">Service Date</Label>
               <Input id="add-dos" type="date" value={dos} onChange={(e) => setDos(e.target.value)} />
             </div>
@@ -113,11 +137,18 @@ export function AddClaimDialog({ open, onOpenChange }: { open: boolean; onOpenCh
             <Input id="add-patient" required placeholder="Doe, Jane" value={patientName} onChange={(e) => setPatientName(e.target.value)} />
           </div>
 
-          <div className="grid grid-cols-3 gap-3">
+          <div className="grid grid-cols-2 gap-3">
             <div className="space-y-2">
               <Label htmlFor="add-billed">Billed ($)</Label>
               <Input id="add-billed" type="number" min="0" step="0.01" placeholder="250.00" value={billedAmount} onChange={(e) => setBilledAmount(e.target.value)} />
             </div>
+            <div className="space-y-2">
+              <Label htmlFor="add-balance">Balance ($)</Label>
+              <Input id="add-balance" type="number" min="0" step="0.01" placeholder="Defaults to Billed" value={balance} onChange={(e) => setBalance(e.target.value)} />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
             <div className="space-y-2">
               <Label>Responsible</Label>
               <Select value={responsible} onValueChange={setResponsible}>
