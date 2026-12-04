@@ -14,7 +14,7 @@ import { buildNewClaimsSample, isSampleWorklistFile, withSampleDenialCodes } fro
 import { CLAIM_FILE_RULES } from "@/lib/excel/validate";
 import { pluralize } from "@/lib/format";
 import { uid, useDemoStore } from "@/lib/store/demo-store";
-import { headerTypes, optionalHeaders, requiredHeaders, shownColumns, softwareAliasMap } from "@/lib/templates";
+import { ensureClaimNoField, headerTypes, optionalHeaders, requiredHeaders, resolveColumnField, shownColumns, softwareAliasMap } from "@/lib/templates";
 import { useCurrentUser } from "@/lib/store/selectors";
 import type { Software } from "@/lib/types";
 import { ColumnsHint } from "./columns-hint";
@@ -40,7 +40,10 @@ export function NewClaimsCard({ software }: { software: Software | undefined }) 
   const isAdmin = can("templates.manage");
 
   const globalCustomFields = useDemoStore((s) => s.customFields);
-  const customFields = software?.customFields ?? globalCustomFields;
+  const customFields = useMemo(
+    () => ensureClaimNoField(software?.customFields ?? globalCustomFields),
+    [software?.customFields, globalCustomFields],
+  );
 
   // What the chosen software's template looks like: required / optional columns, their other spellings, their types.
   const required = useMemo(() => (software ? requiredHeaders(software) : []), [software]);
@@ -64,7 +67,11 @@ export function NewClaimsCard({ software }: { software: Software | undefined }) 
   }, [software, required, optional]);
   const aliases = useMemo(() => (software ? softwareAliasMap(software) : {}), [software]);
   const types = useMemo(() => (software ? headerTypes(software, customFields) : {}), [software, customFields]);
-  const claimNoHeader = (software ? shownColumns(software) : []).find((c) => c.field === "claimId")?.header ?? "Claim No";
+  const claimNoHeader =
+    (software ? shownColumns(software) : []).find((c) => {
+      const def = resolveColumnField(c, customFields);
+      return (def?.key ?? c.field) === "claimId";
+    })?.header ?? "Claim No";
 
   const upload = useSpreadsheetUpload(CLAIM_FILE_RULES, required, optional, undefined, aliases);
   const [submitting, setSubmitting] = useState(false);

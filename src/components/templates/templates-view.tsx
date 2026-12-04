@@ -13,7 +13,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useAuth } from "@/lib/auth/use-auth";
 import { useDemoStore } from "@/lib/store/demo-store";
 import { hydrateTemplatesFromSupabase, saveSoftwareToSupabase, saveWorklistColumnsToSupabase } from "@/lib/supabase/templates-sync";
-import { DEFAULT_WORKLIST_COLUMNS, MANUAL_DATA_INPUT, uidShort, validateSoftware } from "@/lib/templates";
+import { DEFAULT_WORKLIST_COLUMNS, ensureClaimNoField, MANUAL_DATA_INPUT, uidShort, validateSoftware } from "@/lib/templates";
 import type { CustomField, SoftwareColumn, WorklistColumn } from "@/lib/types";
 import { CustomFieldsTab } from "./custom-fields-tab";
 import { SoftwareTab } from "./software-tab";
@@ -94,7 +94,7 @@ export function TemplatesView() {
   );
 
   const currentCustomFields = useMemo(
-    () => draftCustomFields ?? activeSoftware?.customFields ?? globalCustomFields,
+    () => ensureClaimNoField(draftCustomFields ?? activeSoftware?.customFields ?? globalCustomFields),
     [draftCustomFields, activeSoftware, globalCustomFields],
   );
 

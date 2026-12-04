@@ -43,6 +43,15 @@ export const allFields = (custom: CustomField[]): FieldDef[] => [
 
 export const fieldDef = (key: string, custom: CustomField[]): FieldDef | undefined => allFields(custom).find((f) => f.key === key);
 
+/** Ensure "Claim No" exists in a Template Fields list so templates and uploads always have it available. */
+export function ensureClaimNoField(fields: CustomField[]): CustomField[] {
+  const hasClaimNo = fields.some(
+    (f) => f.key === "claimId" || f.label.trim().toLowerCase() === "claim no",
+  );
+  if (hasClaimNo) return fields;
+  return [{ id: "cf-claim-no", key: "claimId", label: "Claim No", type: "text" }, ...fields];
+}
+
 /** Resolve a mapped SoftwareColumn's field definition, preferring its selected Template Field header. */
 export function resolveColumnField(col: Pick<SoftwareColumn, "field" | "header">, custom: CustomField[]): FieldDef | undefined {
   const headerKey = col.header.trim().toLowerCase();

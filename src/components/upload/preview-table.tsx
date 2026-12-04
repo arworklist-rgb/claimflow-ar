@@ -1,6 +1,6 @@
 import { TriangleAlert } from "lucide-react";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { formatCurrency, formatDate } from "@/lib/format";
+import { formatCurrency, formatDateNumeric } from "@/lib/format";
 import { normalizeDate, parseAmount } from "@/lib/excel/parse";
 import type { FieldType } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -28,7 +28,7 @@ function renderValue(column: string, value: string | undefined, types?: Record<s
     const n = parseAmount(value);
     return n === undefined ? value : formatCurrency(n);
   }
-  if (type === "date" || (!types && DATE_COLUMNS.has(column))) return formatDate(normalizeDate(value));
+  if (type === "date" || (!types && DATE_COLUMNS.has(column))) return formatDateNumeric(normalizeDate(value));
   return value;
 }
 

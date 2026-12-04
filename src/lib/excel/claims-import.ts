@@ -118,15 +118,39 @@ export function rowsToClaims(
   return { claims, skipped };
 }
 
+export interface PaidFileColumnHeaders {
+  acctNo?: string;
+  patientName?: string;
+  serviceDate?: string;
+  paymentDate?: string;
+  transactionBy?: string;
+  paidAmount?: string;
+}
+
+function readRowField(row: Record<string, string>, candidates: Array<string | undefined>): string {
+  for (const key of candidates) {
+    if (key && row[key] !== undefined) return row[key];
+  }
+  const lowerCandidates = candidates.filter((c): c is string => Boolean(c)).map((c) => c.trim().toLowerCase());
+  for (const [k, v] of Object.entries(row)) {
+    if (lowerCandidates.includes(k.trim().toLowerCase())) return v;
+  }
+  return "";
+}
+
 /** Convert parsed "Paid Claim" rows into rows the matcher understands (raw values; the matcher normalizes). */
-export function rowsToPaidFileRows(rows: Record<string, string>[], rowNumbers: number[]): PaidFileRow[] {
+export function rowsToPaidFileRows(
+  rows: Record<string, string>[],
+  rowNumbers: number[],
+  headers?: PaidFileColumnHeaders,
+): PaidFileRow[] {
   return rows.map((row, i) => ({
     rowNumber: rowNumbers[i] ?? i + 2,
-    acctNo: row["Patient Acct No"] ?? "",
-    patientName: row["Patient Name"] ?? "",
-    serviceDate: row["Service date"] ?? "",
-    paymentDate: row["Payment Date"] ?? "",
-    transactionBy: row["Transaction By"] ?? "",
-    paidAmount: parseAmount(row["Paid Amount"]),
+    acctNo: readRowField(row, [headers?.acctNo, "Patient Acct No"]),
+    patientName: readRowField(row, [headers?.patientName, "Patient Name", "Patient"]),
+    serviceDate: readRowField(row, [headers?.serviceDate, "Service date", "Service Date", "DOS"]),
+    paymentDate: readRowField(row, [headers?.paymentDate, "Payment Date"]),
+    transactionBy: readRowField(row, [headers?.transactionBy, "Transaction By"]),
+    paidAmount: parseAmount(readRowField(row, [headers?.paidAmount, "Paid Amount"])),
   }));
 }

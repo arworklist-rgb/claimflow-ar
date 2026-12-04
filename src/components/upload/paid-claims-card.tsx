@@ -8,18 +8,14 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { isClosed, matchPaidRows, type PaidOutcome, type PaidRowResult } from "@/lib/claims";
-import {
-  PAID_CLAIM_COLUMNS,
-  PAID_CLAIM_OPTIONAL_COLUMNS,
-  PAID_CLAIM_REQUIRED_COLUMNS,
-} from "@/lib/excel/columns";
+import { normalizeHeader } from "@/lib/excel/columns";
 import { rowsToPaidFileRows } from "@/lib/excel/claims-import";
 import { downloadPaidClaimsTemplate } from "@/lib/excel/paid-template";
 import { buildPaidClaimsSample } from "@/lib/excel/sample";
 import { CLAIM_FILE_RULES } from "@/lib/excel/validate";
 import { pluralize } from "@/lib/format";
 import { uid, useDemoStore } from "@/lib/store/demo-store";
-import { softwareAliasMap } from "@/lib/templates";
+import { isManualMapping, resolveColumnField, softwareAliasMap } from "@/lib/templates";
 import { useCurrentUser } from "@/lib/store/selectors";
 import type { Software } from "@/lib/types";
 import { ColumnsHint } from "./columns-hint";
@@ -43,29 +39,49 @@ export function PaidClaimsCard({ software }: { software: Software | undefined })
   const router = useRouter();
   const claims = useDemoStore((s) => s.claims);
   const users = useDemoStore((s) => s.users);
+  const globalCustomFields = useDemoStore((s) => s.customFields);
   const applyPaidClaims = useDemoStore((s) => s.applyPaidClaims);
   const uploader = useCurrentUser().name;
 
-  const { paidRequired, paidOptional, paidColumns, paidAliases } = useMemo(() => {
-    const colFor = (field: string, fallback: string) =>
-      software?.columns.find((c) => c.field === field && c.header.trim())?.header.trim() ?? fallback;
-    const patient = colFor("patient", "Patient Name");
-    const dos = colFor("dos", "Service date");
-    const acctNo = colFor("acctNo", "Patient Acct No");
+  const { paidRequired, paidOptional, paidColumns, paidAliases, paidHeaders } = useMemo(() => {
+    const customFields = software?.customFields ?? globalCustomFields;
+    const colFor = (keys: string[], labelRe: RegExp, fallback: string) => {
+      const match = software?.columns.find((c) => {
+        if (c.hidden || isManualMapping(c) || !c.header.trim()) return false;
+        const def = resolveColumnField(c, customFields);
+        const resolvedKey = def?.key ?? c.field;
+        return keys.includes(resolvedKey) || labelRe.test(c.header.trim());
+      });
+      return match?.header.trim() ?? fallback;
+    };
+
+    const patient = colFor(["patientName", "patient"], /^patient(\s*name)?$/i, "Patient Name");
+    const dos = colFor(["dos"], /^(service\s*date|dos|date\s*of\s*service)$/i, "Service date");
+    const acctNo = colFor(["patientAcctNo", "acctNo"], /^patient\s*acct/i, "Patient Acct No");
     const paymentDate = "Payment Date";
-    const transactionBy = colFor("transactionBy", "Transaction By");
-    const paidAmount = colFor("paidAmount", "Paid Amount");
+    const transactionBy = colFor(["transactionBy"], /^transaction\s*by$/i, "Transaction By");
+    const paidAmount = colFor(["paidAmount"], /^paid\s*amount$/i, "Paid Amount");
     const req = [patient, dos];
     const opt = [acctNo, paymentDate, transactionBy, paidAmount].filter((c) => !req.includes(c));
     const cols = [...req, ...opt];
     const baseAliases = software ? softwareAliasMap(software) : {};
+    const mergedAliases: Record<string, string[]> = {
+      ...baseAliases,
+      [patient]: Array.from(new Set([...(baseAliases[patient] ?? []), normalizeHeader(patient), "patientname", "patient"])),
+      [dos]: Array.from(new Set([...(baseAliases[dos] ?? []), normalizeHeader(dos), "servicedate", "dos", "dateofservice"])),
+      [acctNo]: Array.from(new Set([...(baseAliases[acctNo] ?? []), normalizeHeader(acctNo), "patientacctno", "patientaccountno", "patientaccountnumber"])),
+      [paymentDate]: ["paymentdate", "paiddate", "datepaid", "datereceived"],
+      [transactionBy]: Array.from(new Set([...(baseAliases[transactionBy] ?? []), normalizeHeader(transactionBy), "transactionby", "transactedby", "postedby"])),
+      [paidAmount]: Array.from(new Set([...(baseAliases[paidAmount] ?? []), normalizeHeader(paidAmount), "paidamount", "paid", "amountpaid"])),
+    };
     return {
       paidRequired: req,
       paidOptional: opt,
       paidColumns: cols,
-      paidAliases: baseAliases,
+      paidAliases: mergedAliases,
+      paidHeaders: { patientName: patient, serviceDate: dos, acctNo, paymentDate, transactionBy, paidAmount },
     };
-  }, [software]);
+  }, [software, globalCustomFields]);
 
   const upload = useSpreadsheetUpload(CLAIM_FILE_RULES, paidRequired, paidOptional, undefined, paidAliases);
   const [submitting, setSubmitting] = useState(false);
@@ -77,8 +93,8 @@ export function PaidClaimsCard({ software }: { software: Software | undefined })
 
   // What each uploaded row would do against the worklist as it is right now.
   const fileRows = useMemo(
-    () => (upload.parsed ? rowsToPaidFileRows(upload.parsed.rows, upload.parsed.rowNumbers) : []),
-    [upload.parsed],
+    () => (upload.parsed ? rowsToPaidFileRows(upload.parsed.rows, upload.parsed.rowNumbers, paidHeaders) : []),
+    [upload.parsed, paidHeaders],
   );
   const previewMatches = useMemo(() => matchPaidRows(fileRows, claims), [fileRows, claims]);
 
