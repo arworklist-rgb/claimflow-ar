@@ -42,17 +42,25 @@ export function UploadClaimsView() {
   const [addingSoftware, setAddingSoftware] = useState(false);
   const [newSoftwareName, setNewSoftwareName] = useState("");
 
+  const linkedSoftware = useMemo(
+    () =>
+      selectedPractice?.softwareId
+        ? activeSoftwares.find((x) => x.id === selectedPractice.softwareId)
+        : undefined,
+    [activeSoftwares, selectedPractice],
+  );
+  const availableSoftwares = useMemo(
+    () => (linkedSoftware ? [linkedSoftware] : activeSoftwares),
+    [linkedSoftware, activeSoftwares],
+  );
   const software = useMemo(() => {
+    if (linkedSoftware) return linkedSoftware;
     if (selectedSoftwareId) {
       const picked = activeSoftwares.find((x) => x.id === selectedSoftwareId);
       if (picked) return picked;
     }
-    if (selectedPractice?.softwareId) {
-      const fromPractice = activeSoftwares.find((x) => x.id === selectedPractice.softwareId);
-      if (fromPractice) return fromPractice;
-    }
     return activeSoftwares[0];
-  }, [activeSoftwares, selectedSoftwareId, selectedPractice]);
+  }, [linkedSoftware, activeSoftwares, selectedSoftwareId]);
 
   return (
     <>
@@ -69,7 +77,7 @@ export function UploadClaimsView() {
                 <SelectValue placeholder="Select software" />
               </SelectTrigger>
               <SelectContent>
-                {activeSoftwares.map((x) => (
+                {availableSoftwares.map((x) => (
                   <SelectItem key={x.id} value={x.id}>
                     {x.name}
                   </SelectItem>

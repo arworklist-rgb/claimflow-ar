@@ -1,9 +1,9 @@
 import { balanceOf, isClosed, normalizeName } from "@/lib/claims";
 import { normalizeDate } from "@/lib/dates";
 import type { Claim, CustomField, Software, User } from "@/lib/types";
-import { resolveColumnField, shownColumns } from "@/lib/templates";
+import { inferBuiltInKey, resolveColumnField, shownColumns } from "@/lib/templates";
 import { softwareColumns } from "./software-template";
-import { PAID_TEMPLATE_COLUMNS } from "./paid-template";
+import { paidTemplateColumns } from "./paid-template";
 import { buildStyledWorkbookFile } from "./write";
 
 const PATIENTS = [
@@ -133,7 +133,12 @@ function nameVariant(name: string, variant: number): string {
  * (a patient billed twice on the same day), two don't exist, and, when some claims are already
  * Paid and closed, one row hits those.
  */
-export async function buildPaidClaimsSample(claims: Claim[], users: User[]): Promise<File> {
+export async function buildPaidClaimsSample(
+  claims: Claim[],
+  users: User[],
+  software?: Software,
+  paymentCustomFields?: CustomField[],
+): Promise<File> {
   const batch = Date.now().toString().slice(-5);
   const keyOf = (c: Claim) => `${normalizeName(c.patientName)}|${normalizeDate(c.dos)}`;
   const counts = new Map<string, number>();
@@ -157,10 +162,32 @@ export async function buildPaidClaimsSample(claims: Claim[], users: User[]): Pro
     { name: "Peter Abernathy", dos: isoDaysAgo(60), acct: `92${batch.slice(-3)}` },
   ];
 
+  const customFieldsList = paymentCustomFields && paymentCustomFields.length > 0 ? paymentCustomFields : null;
+  const cols = paidTemplateColumns(customFieldsList ?? undefined);
+
   const rows = shuffle(specs).map((spec, i) => {
     const c = spec.claim;
     const dos = spec.dos ?? c?.dos ?? "";
     const amount = c ? money(balanceOf(c) > 0 ? balanceOf(c) * (0.7 + Math.random() * 0.3) : c.billedAmount * 0.8) : between(40, 220);
+
+    if (customFieldsList) {
+      return customFieldsList.map((f) => {
+        const hint = inferBuiltInKey(f.label);
+        if (hint === "patientName") return nameVariant(spec.name ?? c?.patientName ?? "", i);
+        if (hint === "dos") return dos ? dateCell(dos, i) : "";
+        if (hint === "account" || hint === "patientAcctNo") {
+          return spec.acct ?? c?.account ?? c?.patientAcctNo ?? String(between(1000, 9999));
+        }
+        if (hint === "claimId") return c?.claimId ?? `CLM-${batch}${i}`;
+        if (hint === "paidAmount" || /amount/i.test(f.label)) return amount;
+        if (/transaction\s*by/i.test(f.label)) return transactionBy(i);
+        if (f.type === "date") return utc(isoDaysAgo(between(0, 12)));
+        if (f.type === "currency") return amount;
+        if (f.type === "days") return between(1000, 9999);
+        return `${f.label} ${between(1, 9)}`;
+      });
+    }
+
     return [
       spec.acct ?? c?.patientAcctNo ?? (i % 4 === 0 ? String(between(30000, 49999)) : ""), // the worklist template has no acct no
       nameVariant(spec.name ?? c?.patientName ?? "", i),
@@ -171,7 +198,8 @@ export async function buildPaidClaimsSample(claims: Claim[], users: User[]): Pro
     ];
   });
 
-  return buildStyledWorkbookFile(`sample_paid_claims_${batch}.xlsx`, "Paid Claims", PAID_TEMPLATE_COLUMNS, rows);
+  const prefix = software ? `${software.name.toLowerCase().replace(/[^a-z0-9]+/g, "").slice(0, 12)}_` : "";
+  return buildStyledWorkbookFile(`sample_paid_claims_${prefix}${batch}.xlsx`, "Paid Claims", cols, rows);
 }
 
 const SAMPLE_FILE_PREFIX = "sample_new_worklist_";

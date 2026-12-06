@@ -70,22 +70,33 @@ export function PaidClaimsCard({ software }: { software: Software | undefined })
     const transactionBy = colFor(["transactionBy"], /^transaction\s*by$/i, "Transaction By");
     const paidAmount = colFor(["paidAmount"], /^paid\s*amount$/i, "Paid Amount");
 
+    const configuredLabels = paymentCustomFields.map((f) => f.label.trim()).filter(Boolean);
+    const canonicalByLower = new Map(configuredLabels.map((l) => [l.toLowerCase(), l]));
+
     const searchKeyHeaders = (software?.columns ?? [])
       .filter((c) => c.searchKey && !c.hidden)
       .map((c) => {
         const pay = c.paymentHeader?.trim();
-        return pay && pay.toLowerCase() !== NOT_MAPPED.toLowerCase() ? pay : c.header.trim();
+        const raw = pay && pay.toLowerCase() !== NOT_MAPPED.toLowerCase() ? pay : c.header.trim();
+        return canonicalByLower.get(raw.toLowerCase()) ?? raw;
       })
       .filter((h) => h && !isManualMapping({ header: h }));
 
-    const req = searchKeyHeaders.length > 0 ? Array.from(new Set(searchKeyHeaders)) : [patient, dos];
-    const mappedPaymentHeaders = (software?.columns ?? [])
-      .map((c) => c.paymentHeader?.trim() ?? "")
-      .filter((h) => h && h.toLowerCase() !== NOT_MAPPED.toLowerCase());
-    const extraPaymentFieldLabels = paymentCustomFields.map((f) => f.label.trim()).filter(Boolean);
-    const opt = Array.from(
-      new Set([acctNo, paymentDate, transactionBy, paidAmount, ...mappedPaymentHeaders, ...extraPaymentFieldLabels]),
-    ).filter((c) => !req.includes(c));
+    let req: string[];
+    let opt: string[];
+    if (configuredLabels.length > 0) {
+      const configuredSearchKeys = searchKeyHeaders.filter((h) => canonicalByLower.has(h.toLowerCase()));
+      req = Array.from(new Set(configuredSearchKeys));
+      opt = configuredLabels.filter((l) => !req.includes(l));
+    } else {
+      req = searchKeyHeaders.length > 0 ? Array.from(new Set(searchKeyHeaders)) : [patient, dos];
+      const mappedPaymentHeaders = (software?.columns ?? [])
+        .map((c) => c.paymentHeader?.trim() ?? "")
+        .filter((h) => h && h.toLowerCase() !== NOT_MAPPED.toLowerCase());
+      opt = Array.from(
+        new Set([acctNo, paymentDate, transactionBy, paidAmount, ...mappedPaymentHeaders]),
+      ).filter((c) => !req.includes(c));
+    }
     const cols = [...req, ...opt];
     const baseAliases = software ? softwareAliasMap(software) : {};
     const mergedAliases: Record<string, string[]> = {
@@ -131,7 +142,7 @@ export function PaidClaimsCard({ software }: { software: Software | undefined })
       });
     }
     setResult(null);
-    await upload.selectFile(await buildPaidClaimsSample(claims, users));
+    await upload.selectFile(await buildPaidClaimsSample(claims, users, software, paymentCustomFields));
   };
 
   const handleSubmit = async () => {
@@ -266,7 +277,7 @@ export function PaidClaimsCard({ software }: { software: Software | undefined })
                 <div className="flex flex-wrap items-center justify-center gap-x-5 gap-y-1.5 text-center">
                   <button
                     type="button"
-                    onClick={() => downloadPaidClaimsTemplate()}
+                    onClick={() => downloadPaidClaimsTemplate(software, paymentCustomFields)}
                     className="inline-flex items-center gap-1.5 rounded text-xs font-semibold text-success hover:underline focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none"
                   >
                     <Download className="size-3.5" aria-hidden /> Download template
