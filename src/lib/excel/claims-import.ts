@@ -39,10 +39,12 @@ export function rowsToClaims(
   const claims: Claim[] = [];
   let skipped = 0;
   const cols = shownColumns(software);
-  const claimNoCol = cols.find((col) => {
+  const resolveBuiltInKey = (col: Software["columns"][number]) => {
     const def = resolveColumnField(col, customFields);
-    return (def?.key ?? inferBuiltInKey(col.header) ?? col.field) === "claimId";
-  });
+    return (def?.builtIn ? def.key : inferBuiltInKey(def?.label ?? col.header)) ?? (!def ? col.field : undefined);
+  };
+
+  const claimNoCol = cols.find((col) => resolveBuiltInKey(col) === "claimId");
   const fileHasClaimNo = Boolean(claimNoCol && rows.some((r) => Boolean(r[claimNoCol.header]?.trim())));
 
   rows.forEach((row, idx) => {
@@ -59,7 +61,7 @@ export function rowsToClaims(
       if (col.field && !(col.field in extra)) extra[col.field] = formatted;
       if (def && !(def.key in extra)) extra[def.key] = formatted;
 
-      const builtInKey = (def?.builtIn ? def.key : inferBuiltInKey(def?.label ?? col.header)) ?? (!def ? col.field : undefined);
+      const builtInKey = resolveBuiltInKey(col);
       if (builtInKey && !(builtInKey in v)) v[builtInKey] = raw;
     }
 

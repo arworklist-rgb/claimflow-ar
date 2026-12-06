@@ -155,4 +155,46 @@ describe("CUREMD upload matching and claims import", () => {
     expect(results[1].outcome).toBe("notFound");
     expect(results[1].reason).toBe("Not found");
   });
+
+  it("does not skip rows when a field with key claimId was renamed to Account No", () => {
+    const practice: Practice = {
+      id: "p-family",
+      code: "PR-1004",
+      name: "Family Practice",
+      softwareId: "sw-curemd",
+      status: "Active",
+      userIds: [],
+      createdAt: "2026-12-01T00:00:00.000Z",
+    };
+    const customFields: CustomField[] = [
+      { id: "cf-renamed", key: "claimId", label: "Account No", type: "text" },
+      { id: "cf-pat", key: "x_pat", label: "Patient Name", type: "text" },
+    ];
+    const software: Software = {
+      id: "sw-curemd",
+      name: "CUREMD",
+      status: "Active",
+      customFields,
+      columns: [
+        { id: "c1", header: "Account No", aliases: [], field: "claimId", required: false },
+        { id: "c2", header: "Patient Name", aliases: [], field: "x_pat", required: false },
+      ],
+    };
+
+    const result = rowsToClaims(
+      [
+        { "Account No": "6693", "Patient Name": "Abrams, test" },
+        { "Account No": "626", "Patient Name": "Ahmed, Test" },
+      ],
+      practice,
+      "up-rename",
+      software,
+      customFields,
+    );
+
+    expect(result.skipped).toBe(0);
+    expect(result.claims).toHaveLength(2);
+    expect(result.claims[0]).toMatchObject({ account: "6693", patientName: "Abrams, test" });
+    expect(result.claims[0].claimId).toMatch(/^CLM-/);
+  });
 });
