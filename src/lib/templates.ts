@@ -126,6 +126,7 @@ export function claimFieldText(claim: Claim, key: string): string {
 const normHeader = (h: string) => h.toLowerCase().replace(/[^a-z0-9]/g, "");
 
 export const MANUAL_DATA_INPUT = "Manual data input";
+export const NOT_MAPPED = "Not mapped";
 export const isManualMapping = (c: Pick<SoftwareColumn, "header">) =>
   c.header.trim().toLowerCase() === MANUAL_DATA_INPUT.toLowerCase();
 

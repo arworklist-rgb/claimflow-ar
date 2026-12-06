@@ -222,11 +222,15 @@ export interface SoftwareColumn {
   id: string;
   /** The column name exactly as that software exports it (and as the downloaded template writes it). */
   header: string;
+  /** The mapped Payment file Template Field header (or "Not mapped"). */
+  paymentHeader?: string;
   /** Other spellings of the same column that are accepted when reading a file. */
   aliases: string[];
   /** The template field this column feeds (a built-in or custom field key). */
   field: string;
   required: boolean;
+  /** Whether this column is used as a search key when matching Payment files. */
+  searchKey?: boolean;
   /** Hidden columns stay in the setup but are left out of the template, preview and import. */
   hidden?: boolean;
 }
@@ -241,6 +245,8 @@ export interface Software {
   worklistColumns?: WorklistColumn[];
   /** Per-software custom template fields. */
   customFields?: CustomField[];
+  /** Per-software payment template fields. */
+  paymentCustomFields?: CustomField[];
 }
 
 /** One configurable worklist column: its label, the template field it shows, and whether it's displayed. */

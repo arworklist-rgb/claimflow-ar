@@ -162,15 +162,16 @@ function PracticeForm({ practice, onDone }: { practice: Practice | null; onDone:
               <Button
                 type="button"
                 size="sm"
-                onClick={() => {
+                onClick={async () => {
                   const trimmedSw = newSoftwareName.trim();
                   if (!trimmedSw) return;
                   const createdSw = addSoftware(trimmedSw, softwareId || activeSoftwares[0]?.id);
                   setSoftwareId(createdSw.id);
-                  void saveSoftwareToSupabase(createdSw);
                   setNewSoftwareName("");
                   setAddingSoftware(false);
                   toast.success(`Added billing software "${createdSw.name}"`);
+                  const savedId = await saveSoftwareToSupabase(createdSw);
+                  if (savedId) setSoftwareId(savedId);
                 }}
               >
                 Add

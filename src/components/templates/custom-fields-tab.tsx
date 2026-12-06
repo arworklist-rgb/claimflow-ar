@@ -23,6 +23,11 @@ interface CustomFieldsTabProps {
   worklistColumns: WorklistColumn[];
   onChangeCustomFields: (fields: CustomField[]) => void;
   isAdmin: boolean;
+  title?: string;
+  description?: string;
+  placeholder?: string;
+  emptyMessage?: string;
+  usageMode?: "claim" | "payment";
 }
 
 export function CustomFieldsTab({
@@ -32,6 +37,11 @@ export function CustomFieldsTab({
   worklistColumns,
   onChangeCustomFields,
   isAdmin,
+  title = "Claim template fields",
+  description = "Define claim template fields here. Once added, a field can be mapped from any software's template column and shown in a worklist column.",
+  placeholder = "e.g. Facility",
+  emptyMessage = "No custom fields yet.",
+  usageMode = "claim",
 }: CustomFieldsTabProps) {
   const claims = useDemoStore((s) => s.claims);
 
@@ -40,7 +50,11 @@ export function CustomFieldsTab({
   const [error, setError] = useState<string | null>(null);
 
   const usage = (f: CustomField) => ({
-    templates: mappedColumns.filter((c) => c.field === f.key).length,
+    templates: mappedColumns.filter((c) =>
+      usageMode === "payment"
+        ? (c.paymentHeader ?? "").trim().toLowerCase() === f.label.trim().toLowerCase()
+        : c.field === f.key || c.header.trim().toLowerCase() === f.label.trim().toLowerCase(),
+    ).length,
     columns: worklistColumns.filter((c) => c.field === f.key).length,
     claims: claims.filter((c) => c.extra && f.key in c.extra).length,
   });
@@ -65,10 +79,8 @@ export function CustomFieldsTab({
       <Card className="gap-0 py-0">
         <div className="flex flex-wrap items-start justify-between gap-3 border-b p-5">
           <div className="space-y-1">
-            <h2 className="text-sm font-bold">Template fields</h2>
-            <p className="text-[13px] text-muted-foreground">
-              Define template fields here. Once added, a field can be mapped from any software&apos;s template column and shown in a worklist column.
-            </p>
+            <h2 className="text-sm font-bold">{title}</h2>
+            <p className="text-[13px] text-muted-foreground">{description}</p>
           </div>
           {softwareName && (
             <Badge className="shrink-0 rounded-full border-transparent bg-neutral-950 px-3 py-1 text-xs font-semibold text-white dark:bg-white dark:text-neutral-950">
@@ -85,7 +97,7 @@ export function CustomFieldsTab({
                 id="cf-label"
                 value={label}
                 onChange={(e) => setLabel(e.target.value)}
-                placeholder="e.g. Facility"
+                placeholder={placeholder}
                 aria-invalid={!!error}
                 className="bg-card"
               />
@@ -177,7 +189,7 @@ export function CustomFieldsTab({
               {customFields.length === 0 && (
                 <tr>
                   <td colSpan={4} className="px-4 py-10 text-center text-sm text-muted-foreground">
-                    No custom fields yet.
+                    {emptyMessage}
                   </td>
                 </tr>
               )}

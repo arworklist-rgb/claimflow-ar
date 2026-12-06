@@ -1,5 +1,7 @@
 import { normalizeDate } from "@/lib/dates";
-import { PAID_ACTION, type Claim } from "@/lib/types";
+import { parseAmount } from "@/lib/excel/parse";
+import { claimFieldText, inferBuiltInKey, NOT_MAPPED, resolveColumnField } from "@/lib/templates";
+import { PAID_ACTION, type Claim, type CustomField, type FieldType, type Software, type SoftwareColumn } from "@/lib/types";
 
 export type BucketId = "new" | "30" | "60" | "60plus";
 
@@ -60,6 +62,8 @@ export interface PaidFileRow {
   paymentDate: string;
   transactionBy: string;
   paidAmount?: number;
+  /** Original parsed cell values keyed by canonical header. */
+  raw?: Record<string, string>;
 }
 
 export type PaidOutcome = "updated" | "alreadyPaid" | "notFound" | "multiple";
@@ -71,6 +75,8 @@ export interface PaidRowResult {
   reason?: string;
   /** The worklist claim to mark Paid and closed (only for "updated"). */
   claimId?: string;
+  /** Extra field updates mapped from Payment Template Fields. */
+  extraUpdates?: Record<string, string>;
 }
 
 /** Account numbers compare as text without surrounding spaces or leading zeros ("038226" == 38226). */
@@ -123,6 +129,154 @@ export function matchPaidRows(rows: PaidFileRow[], claims: Claim[]): PaidRowResu
     if (isClosed(claim) || used.has(claim.id)) return { row, outcome: "alreadyPaid", reason: "Already paid and closed" };
     used.add(claim.id);
     return { row, outcome: "updated", claimId: claim.id };
+  });
+}
+
+function readRawInsensitive(raw: Record<string, string> | undefined, header: string): string {
+  if (!raw || !header) return "";
+  if (raw[header] !== undefined) return raw[header].trim();
+  const lower = header.trim().toLowerCase();
+  for (const [k, v] of Object.entries(raw)) {
+    if (k.trim().toLowerCase() === lower) return v.trim();
+  }
+  return "";
+}
+
+function readClaimColValue(claim: Claim, col: SoftwareColumn, customFields: CustomField[]): string {
+  const def = resolveColumnField(col, customFields);
+  const direct = claim.extra?.[col.field] ?? (def ? claim.extra?.[def.key] : undefined);
+  if (direct !== undefined && direct !== "") return direct;
+  if (def) {
+    const byDef = claimFieldText(claim, def.key);
+    if (byDef) return byDef;
+  }
+  const builtInKey = inferBuiltInKey(def?.label ?? col.header);
+  return builtInKey ? claimFieldText(claim, builtInKey) : claimFieldText(claim, col.field);
+}
+
+function valuesMatch(fileVal: string, claimVal: string, type: FieldType, keyHint?: string): boolean {
+  if (!fileVal || !claimVal) return false;
+  if (type === "date") {
+    const a = normalizeDate(fileVal);
+    const b = normalizeDate(claimVal);
+    return Boolean(a && b && a === b);
+  }
+  if (keyHint === "patientName") return normalizeName(fileVal) === normalizeName(claimVal);
+  if (keyHint === "account" || keyHint === "patientAcctNo" || keyHint === "claimId") {
+    return normalizeAcctNo(fileVal) === normalizeAcctNo(claimVal);
+  }
+  if (type === "currency" || type === "days") {
+    const a = Number.parseFloat(fileVal.replace(/[^0-9.-]/g, ""));
+    const b = Number.parseFloat(claimVal.replace(/[^0-9.-]/g, ""));
+    return Number.isFinite(a) && Number.isFinite(b) && a === b;
+  }
+  return fileVal.trim().toLowerCase() === claimVal.trim().toLowerCase();
+}
+
+function formatPaymentValue(raw: string, type: FieldType): string {
+  if (type === "date") return normalizeDate(raw);
+  if (type === "currency") return String(parseAmount(raw) ?? raw);
+  if (type === "days") {
+    const n = Number.parseFloat(raw.replace(/[^0-9.-]/g, ""));
+    return Number.isFinite(n) ? String(Math.max(0, Math.round(n))) : raw;
+  }
+  return raw;
+}
+
+/**
+ * Match paid file rows against the worklist using the software's flagged Search Key Field(s)
+ * (or Patient Name + Service date when none are flagged) and collect Payment Template Field updates.
+ */
+export function matchPaidRowsForSoftware(
+  rows: PaidFileRow[],
+  claims: Claim[],
+  software: Software | undefined,
+  customFields: CustomField[],
+  paymentCustomFields: CustomField[],
+): PaidRowResult[] {
+  if (!software) return matchPaidRows(rows, claims);
+  const searchKeyCols = software.columns.filter((c) => c.searchKey && !c.hidden);
+  const paymentMappedCols = software.columns.filter(
+    (c) => c.paymentHeader && c.paymentHeader.trim().toLowerCase() !== NOT_MAPPED.toLowerCase(),
+  );
+
+  const used = new Set<string>();
+  return rows.map((row): PaidRowResult => {
+    let matches: Claim[];
+    if (searchKeyCols.length > 0 && row.raw) {
+      const keyPairs = searchKeyCols.map((col) => {
+        const payHeader =
+          col.paymentHeader && col.paymentHeader.trim().toLowerCase() !== NOT_MAPPED.toLowerCase()
+            ? col.paymentHeader
+            : col.header;
+        const fileVal = readRawInsensitive(row.raw, payHeader) || readRawInsensitive(row.raw, col.header);
+        const def = resolveColumnField(col, customFields);
+        const payDef = paymentCustomFields.find(
+          (f) => f.label.trim().toLowerCase() === payHeader.trim().toLowerCase(),
+        );
+        const type: FieldType = payDef?.type ?? def?.type ?? "text";
+        const keyHint = def?.builtIn ? def.key : inferBuiltInKey(def?.label ?? col.header);
+        return { col, fileVal, type, keyHint };
+      });
+      if (keyPairs.some((kp) => !kp.fileVal)) {
+        matches = [];
+      } else {
+        matches = claims.filter((c) =>
+          keyPairs.every(({ col, fileVal, type, keyHint }) =>
+            valuesMatch(fileVal, readClaimColValue(c, col, customFields), type, keyHint),
+          ),
+        );
+      }
+    } else {
+      matches = claimsForPaidRow(row, claims);
+    }
+
+    if (matches.length === 0) return { row, outcome: "notFound", reason: "Not found" };
+    if (matches.length > 1) return { row, outcome: "multiple", reason: "Multiple matches" };
+    const [claim] = matches;
+    if (isClosed(claim) || used.has(claim.id)) return { row, outcome: "alreadyPaid", reason: "Already paid and closed" };
+    used.add(claim.id);
+
+    const extraUpdates: Record<string, string> = {};
+    let paidAmountOverride: number | undefined;
+    let transactionByOverride: string | undefined;
+    let paymentDateOverride: string | undefined;
+
+    for (const col of paymentMappedCols) {
+      const payHeader = col.paymentHeader!.trim();
+      const rawVal = readRawInsensitive(row.raw, payHeader);
+      if (!rawVal) continue;
+      const payDef = paymentCustomFields.find(
+        (f) => f.label.trim().toLowerCase() === payHeader.toLowerCase(),
+      );
+      const claimDef = resolveColumnField(col, customFields);
+      const formatted = formatPaymentValue(rawVal, payDef?.type ?? claimDef?.type ?? "text");
+      if (col.field) extraUpdates[col.field] = formatted;
+      if (claimDef) extraUpdates[claimDef.key] = formatted;
+
+      const builtInHint = inferBuiltInKey(payHeader) ?? inferBuiltInKey(claimDef?.label ?? col.header);
+      if (builtInHint === "paidAmount" || /paid\s*amount/i.test(payHeader)) {
+        paidAmountOverride = parseAmount(rawVal);
+      } else if (/transaction\s*by/i.test(payHeader)) {
+        transactionByOverride = rawVal;
+      } else if (/payment\s*date|paid\s*date/i.test(payHeader)) {
+        paymentDateOverride = rawVal;
+      }
+    }
+
+    const updatedRow: PaidFileRow = {
+      ...row,
+      ...(paidAmountOverride !== undefined ? { paidAmount: paidAmountOverride } : {}),
+      ...(transactionByOverride !== undefined ? { transactionBy: transactionByOverride } : {}),
+      ...(paymentDateOverride !== undefined ? { paymentDate: paymentDateOverride } : {}),
+    };
+
+    return {
+      row: updatedRow,
+      outcome: "updated",
+      claimId: claim.id,
+      ...(Object.keys(extraUpdates).length > 0 ? { extraUpdates } : {}),
+    };
   });
 }
 

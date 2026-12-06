@@ -1,11 +1,12 @@
 "use client";
 
 import { useState } from "react";
-import { CircleCheck, ChevronDown, X } from "lucide-react";
+import { CircleCheck, ChevronDown, Download, X } from "lucide-react";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { summarizePaidResults, type PaidRowResult } from "@/lib/claims";
 import { normalizeDate } from "@/lib/dates";
-import { formatCurrency, formatDate, pluralize } from "@/lib/format";
+import { buildStyledWorkbookFile, downloadFile } from "@/lib/excel/write";
+import { formatCurrency, formatDateNumeric, pluralize } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 interface PaidResultProps {
@@ -58,17 +59,45 @@ export function PaidResult({ fileName, results, onDismiss }: PaidResultProps) {
       </div>
 
       {issues.length > 0 && (
-        <div>
-          <button
-            type="button"
-            aria-expanded={open}
-            aria-controls="paid-result-details"
-            onClick={() => setOpen((v) => !v)}
-            className="inline-flex items-center gap-1.5 rounded text-xs font-semibold text-foreground/80 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none"
-          >
-            <ChevronDown className={cn("size-3.5 transition-transform", open && "rotate-180")} aria-hidden />
-            {open ? "Hide" : "Show"} {issues.length} {pluralize(issues.length, "row")} that didn&apos;t update
-          </button>
+        <div className="space-y-2">
+          <div className="flex flex-wrap items-center gap-4">
+            <button
+              type="button"
+              aria-expanded={open}
+              aria-controls="paid-result-details"
+              onClick={() => setOpen((v) => !v)}
+              className="inline-flex items-center gap-1.5 rounded text-xs font-semibold text-foreground/80 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none"
+            >
+              <ChevronDown className={cn("size-3.5 transition-transform", open && "rotate-180")} aria-hidden />
+              {open ? "Hide" : "Show"} {issues.length} {pluralize(issues.length, "row")} that didn&apos;t update
+            </button>
+            <button
+              type="button"
+              onClick={async () => {
+                const rawKeys = Array.from(
+                  new Set(issues.flatMap((it) => Object.keys(it.row.raw ?? {}))),
+                );
+                const headers = rawKeys.length > 0 ? rawKeys : ["Patient Name", "Patient Acct No", "Service date", "Paid Amount"];
+                const cols = [
+                  { header: "Row", width: 8 },
+                  ...headers.map((h) => ({ header: h, width: 20 })),
+                  { header: "Error Reason", width: 28 },
+                ];
+                const rows = issues.map(({ row, reason }) => [
+                  row.rowNumber,
+                  ...(rawKeys.length > 0
+                    ? rawKeys.map((k) => row.raw?.[k] ?? "")
+                    : [row.patientName, row.acctNo, row.serviceDate, row.paidAmount ?? ""]),
+                  reason ?? "Not found",
+                ]);
+                const baseName = fileName.replace(/\.(xlsx|xls|csv)$/i, "");
+                downloadFile(await buildStyledWorkbookFile(`${baseName}_errors.xlsx`, "Errors", cols, rows));
+              }}
+              className="inline-flex items-center gap-1.5 rounded text-xs font-semibold text-amber-800 hover:underline focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none dark:text-amber-300"
+            >
+              <Download className="size-3.5" aria-hidden /> Download error file (.xlsx)
+            </button>
+          </div>
           {open && (
             <div id="paid-result-details" className="mt-2 overflow-x-auto rounded-lg border bg-card">
               <Table className="text-xs">
@@ -87,7 +116,7 @@ export function PaidResult({ fileName, results, onDismiss }: PaidResultProps) {
                       <TableCell className="py-2 tabular-nums">{row.rowNumber}</TableCell>
                       <TableCell className="py-2 font-medium whitespace-nowrap">{row.patientName || "—"}</TableCell>
                       <TableCell className="py-2 font-mono text-[11px]">{row.acctNo || "—"}</TableCell>
-                      <TableCell className="py-2 whitespace-nowrap">{row.serviceDate ? formatDate(normalizeDate(row.serviceDate)) : "—"}</TableCell>
+                      <TableCell className="py-2 whitespace-nowrap">{row.serviceDate ? formatDateNumeric(normalizeDate(row.serviceDate)) : "—"}</TableCell>
                       <TableCell className="py-2 tabular-nums">{formatCurrency(row.paidAmount)}</TableCell>
                       <TableCell className="py-2 whitespace-nowrap">{reason}</TableCell>
                     </TableRow>

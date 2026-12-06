@@ -58,20 +58,31 @@ export async function GET() {
     if (customFields.error) throw customFields.error;
     if (worklistColumns.error) throw worklistColumns.error;
 
-    // Deduplicate by case-insensitive name (keeping the most recently updated row).
-    const dedupedSoftwares = new Map<string, (typeof softwares.data)[number]>();
+    // Deduplicate by case-insensitive name (keeping the most recently updated row) and track superseded IDs.
+    const groupedByName = new Map<string, (typeof softwares.data)[number][]>();
     for (const sw of softwares.data ?? []) {
       const key = String(sw.name ?? "").trim().toLowerCase();
-      const prev = dedupedSoftwares.get(key);
-      if (!prev || new Date(sw.updated_at ?? 0).getTime() >= new Date(prev.updated_at ?? 0).getTime()) {
-        dedupedSoftwares.set(key, sw);
+      const list = groupedByName.get(key) ?? [];
+      list.push(sw);
+      groupedByName.set(key, list);
+    }
+
+    const canonicalSoftwares: (typeof softwares.data)[number][] = [];
+    const softwareIdAliases: Record<string, string> = {};
+    for (const group of groupedByName.values()) {
+      group.sort((a, b) => new Date(b.updated_at ?? 0).getTime() - new Date(a.updated_at ?? 0).getTime());
+      const canonical = group[0];
+      canonicalSoftwares.push(canonical);
+      for (let i = 1; i < group.length; i++) {
+        softwareIdAliases[group[i].id] = canonical.id;
       }
     }
 
     return ok({
-      softwares: Array.from(dedupedSoftwares.values()),
+      softwares: canonicalSoftwares,
       customFields: customFields.data ?? [],
       worklistColumns: worklistColumns.data ?? [],
+      softwareIdAliases,
     });
   } catch (err) {
     return handleApiError(err, { route: "GET /api/v1/templates" });

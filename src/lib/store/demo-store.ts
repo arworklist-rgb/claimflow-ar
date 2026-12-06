@@ -78,6 +78,7 @@ export interface SoftwareInput {
   columns: SoftwareColumn[];
   worklistColumns?: WorklistColumn[];
   customFields?: CustomField[];
+  paymentCustomFields?: CustomField[];
 }
 export type HelpContactInput = Omit<HelpContact, "id">;
 
@@ -312,10 +313,16 @@ export const useDemoStore = create<DemoState>()(
           ),
         }));
         if (isUuid(id)) {
+          const softwarePatch =
+            !input.softwareId
+              ? { software_template_id: null }
+              : isUuid(input.softwareId)
+                ? { software_template_id: input.softwareId }
+                : {};
           void syncApi(`/api/v1/practices/${id}`, "PATCH", {
             name: input.name.trim(),
             npi: input.npi?.trim() || undefined,
-            software_template_id: input.softwareId && isUuid(input.softwareId) ? input.softwareId : null,
+            ...softwarePatch,
             status: input.status,
             user_ids: input.userIds.filter(isUuid),
           });
@@ -438,6 +445,9 @@ export const useDemoStore = create<DemoState>()(
           ...(source?.customFields
             ? { customFields: source.customFields.map((f) => ({ ...f })) }
             : {}),
+          ...(source?.paymentCustomFields
+            ? { paymentCustomFields: source.paymentCustomFields.map((f) => ({ ...f })) }
+            : {}),
         };
         set((s) => ({ softwares: [...s.softwares, software] }));
         return software;
@@ -453,6 +463,7 @@ export const useDemoStore = create<DemoState>()(
                   columns: input.columns,
                   ...(input.worklistColumns ? { worklistColumns: input.worklistColumns } : {}),
                   ...(input.customFields ? { customFields: input.customFields } : {}),
+                  ...(input.paymentCustomFields ? { paymentCustomFields: input.paymentCustomFields } : {}),
                 }
               : x,
           ),
@@ -667,6 +678,9 @@ export const useDemoStore = create<DemoState>()(
               paidOn,
               paidAmount: row.paidAmount ?? claim.paidAmount,
               transactionBy: row.transactionBy.trim() || claim.transactionBy,
+              ...(result.extraUpdates
+                ? { extra: { ...(claim.extra ?? {}), ...result.extraUpdates } }
+                : {}),
               history: [event, ...(claim.history ?? [])],
             };
           }),

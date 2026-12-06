@@ -39,10 +39,11 @@ export function rowsToClaims(
   const claims: Claim[] = [];
   let skipped = 0;
   const cols = shownColumns(software);
-  const hasClaimNoCol = cols.some((col) => {
+  const claimNoCol = cols.find((col) => {
     const def = resolveColumnField(col, customFields);
     return (def?.key ?? inferBuiltInKey(col.header) ?? col.field) === "claimId";
   });
+  const fileHasClaimNo = Boolean(claimNoCol && rows.some((r) => Boolean(r[claimNoCol.header]?.trim())));
 
   rows.forEach((row, idx) => {
     const v: Record<string, string> = {};
@@ -62,7 +63,7 @@ export function rowsToClaims(
       if (builtInKey && !(builtInKey in v)) v[builtInKey] = raw;
     }
 
-    const claimId = v.claimId?.trim() || (!hasClaimNoCol ? `CLM-${uploadId.slice(-4).toUpperCase()}-${idx + 1}` : "");
+    const claimId = v.claimId?.trim() || (!fileHasClaimNo ? `CLM-${uploadId.slice(-4).toUpperCase()}-${idx + 1}` : "");
     if (!claimId) {
       skipped++;
       return;
@@ -130,5 +131,6 @@ export function rowsToPaidFileRows(
     paymentDate: readRowField(row, [headers?.paymentDate, "Payment Date"]),
     transactionBy: readRowField(row, [headers?.transactionBy, "Transaction By"]),
     paidAmount: parseAmount(readRowField(row, [headers?.paidAmount, "Paid Amount"])),
+    raw: row,
   }));
 }

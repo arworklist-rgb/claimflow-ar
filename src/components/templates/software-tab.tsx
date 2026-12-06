@@ -5,9 +5,9 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
+import { NOT_MAPPED } from "@/lib/templates";
 import type { CustomField, Software, SoftwareColumn, WorklistColumn } from "@/lib/types";
 import { TemplateHeaderSelect } from "./template-header-select";
 
@@ -17,6 +17,7 @@ interface SoftwareTabProps {
   worklistColumns: WorklistColumn[];
   onChangeColumns: (cols: SoftwareColumn[]) => void;
   customFields: CustomField[];
+  paymentCustomFields: CustomField[];
   errors: string[];
   isAdmin: boolean;
 }
@@ -27,6 +28,7 @@ export function SoftwareTab({
   worklistColumns,
   onChangeColumns,
   customFields,
+  paymentCustomFields,
   errors,
   isAdmin,
 }: SoftwareTabProps) {
@@ -60,6 +62,7 @@ export function SoftwareTab({
   })();
 
   const usedHeaders = columns.map((col) => col.header);
+  const usedPaymentHeaders = columns.map((col) => col.paymentHeader ?? "");
 
   return (
     <Card className="gap-0 py-0">
@@ -83,9 +86,10 @@ export function SoftwareTab({
                 <th className="w-10 px-3 py-2 text-left font-semibold">#</th>
                 <th className="w-52 px-2 py-2 text-left font-semibold">Worklist fields</th>
                 {!readOnly && <th className="w-28 px-2 py-2 text-left font-semibold">Order</th>}
-                <th className="px-2 py-2 text-left font-semibold">Template Fields</th>
-                <th className="px-2 py-2 text-left font-semibold">Also accepts</th>
                 <th className="w-20 px-2 py-2 text-center font-semibold">Required</th>
+                <th className="px-2 py-2 text-left font-semibold">Claim Template Fields</th>
+                <th className="px-2 py-2 text-left font-semibold">Payment Template Fields</th>
+                <th className="w-28 px-2 py-2 text-center font-semibold">Search Key Field</th>
               </tr>
             </thead>
             <tbody>
@@ -130,6 +134,14 @@ export function SoftwareTab({
                         </div>
                       </td>
                     )}
+                    <td className="px-2 py-2 text-center">
+                      <Checkbox
+                        aria-label={`Column ${i + 1} required`}
+                        checked={c.required}
+                        disabled={readOnly}
+                        onCheckedChange={(v) => patch(c.id, { required: v === true })}
+                      />
+                    </td>
                     <td className="px-2 py-2">
                       <TemplateHeaderSelect
                         aria-label={`Column ${i + 1} name`}
@@ -142,21 +154,24 @@ export function SoftwareTab({
                       />
                     </td>
                     <td className="px-2 py-2">
-                      <Input
-                        aria-label={`Column ${i + 1} other names`}
-                        value={c.aliases.join(", ")}
-                        onChange={(e) => patch(c.id, { aliases: e.target.value.split(",") })}
-                        placeholder="e.g. Claim Number, Claim ID"
+                      <TemplateHeaderSelect
+                        aria-label={`Column ${i + 1} payment field`}
+                        value={c.paymentHeader || NOT_MAPPED}
+                        onChange={(paymentHeader) => patch(c.id, { paymentHeader })}
+                        customFields={paymentCustomFields}
+                        usedHeaders={usedPaymentHeaders}
+                        defaultOption={NOT_MAPPED}
+                        groupLabel="Payment Template Fields"
                         disabled={readOnly}
-                        className="h-9 bg-card"
+                        className="h-9 w-full bg-card"
                       />
                     </td>
                     <td className="px-2 py-2 text-center">
                       <Checkbox
-                        aria-label={`Column ${i + 1} required`}
-                        checked={c.required}
+                        aria-label={`Column ${i + 1} search key field`}
+                        checked={Boolean(c.searchKey)}
                         disabled={readOnly}
-                        onCheckedChange={(v) => patch(c.id, { required: v === true })}
+                        onCheckedChange={(v) => patch(c.id, { searchKey: v === true })}
                       />
                     </td>
                   </tr>
@@ -164,7 +179,7 @@ export function SoftwareTab({
               })}
               {columns.length === 0 && (
                 <tr>
-                  <td colSpan={6} className="px-3 py-8 text-center text-muted-foreground">
+                  <td colSpan={7} className="px-3 py-8 text-center text-muted-foreground">
                     No columns yet. Add columns in the Worklist Columns tab.
                   </td>
                 </tr>

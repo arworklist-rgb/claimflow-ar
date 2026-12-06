@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { Columns3, FileSpreadsheet, Lock, Plus, Save, Shapes } from "lucide-react";
+import { Columns3, CreditCard, FileSpreadsheet, Lock, Plus, Save, Shapes } from "lucide-react";
 import { toast } from "sonner";
 import { PageHeader } from "@/components/shared/page-header";
 import { Button } from "@/components/ui/button";
@@ -12,8 +12,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useAuth } from "@/lib/auth/use-auth";
 import { useDemoStore } from "@/lib/store/demo-store";
-import { hydrateTemplatesFromSupabase, saveSoftwareToSupabase, saveWorklistColumnsToSupabase } from "@/lib/supabase/templates-sync";
-import { DEFAULT_WORKLIST_COLUMNS, ensureClaimNoField, MANUAL_DATA_INPUT, uidShort, validateSoftware } from "@/lib/templates";
+import { hydrateTemplatesFromSupabase, saveSoftwareToSupabase } from "@/lib/supabase/templates-sync";
+import { DEFAULT_WORKLIST_COLUMNS, ensureClaimNoField, MANUAL_DATA_INPUT, NOT_MAPPED, uidShort, validateSoftware } from "@/lib/templates";
 import type { CustomField, SoftwareColumn, WorklistColumn } from "@/lib/types";
 import { CustomFieldsTab } from "./custom-fields-tab";
 import { SoftwareTab } from "./software-tab";
@@ -80,6 +80,7 @@ export function TemplatesView() {
   const [draftColumns, setDraftColumns] = useState<SoftwareColumn[] | null>(null);
   const [draftWorklistCols, setDraftWorklistCols] = useState<WorklistColumn[] | null>(null);
   const [draftCustomFields, setDraftCustomFields] = useState<CustomField[] | null>(null);
+  const [draftPaymentCustomFields, setDraftPaymentCustomFields] = useState<CustomField[] | null>(null);
   const [softwareSwitched, setSoftwareSwitched] = useState(false);
 
   const [adding, setAdding] = useState(false);
@@ -96,6 +97,11 @@ export function TemplatesView() {
   const currentCustomFields = useMemo(
     () => ensureClaimNoField(draftCustomFields ?? activeSoftware?.customFields ?? globalCustomFields),
     [draftCustomFields, activeSoftware, globalCustomFields],
+  );
+
+  const currentPaymentCustomFields = useMemo(
+    () => draftPaymentCustomFields ?? activeSoftware?.paymentCustomFields ?? [],
+    [draftPaymentCustomFields, activeSoftware],
   );
 
   const currentColumns = useMemo(() => {
@@ -184,7 +190,8 @@ export function TemplatesView() {
     softwareSwitched ||
     draftColumns !== null ||
     draftWorklistCols !== null ||
-    draftCustomFields !== null;
+    draftCustomFields !== null ||
+    draftPaymentCustomFields !== null;
 
   const canSave = dirty && worklistErrors.length === 0 && (draftColumns === null || mappingErrors.length === 0);
 
@@ -194,6 +201,7 @@ export function TemplatesView() {
     setDraftColumns(null);
     setDraftWorklistCols(null);
     setDraftCustomFields(null);
+    setDraftPaymentCustomFields(null);
     setSoftwareSwitched(true);
   }
 
@@ -210,6 +218,7 @@ export function TemplatesView() {
     const cleanColumns = currentColumns.map((c) => ({
       ...c,
       header: c.header.trim(),
+      paymentHeader: c.paymentHeader?.trim() || NOT_MAPPED,
       aliases: c.aliases.map((a) => a.trim()).filter(Boolean),
     }));
     updateSoftware(activeSoftware.id, {
@@ -218,17 +227,20 @@ export function TemplatesView() {
       columns: cleanColumns,
       worklistColumns: currentWorklistCols,
       customFields: currentCustomFields,
+      paymentCustomFields: currentPaymentCustomFields,
     });
     void saveSoftwareToSupabase({
       ...activeSoftware,
       columns: cleanColumns,
       worklistColumns: currentWorklistCols,
       customFields: currentCustomFields,
+      paymentCustomFields: currentPaymentCustomFields,
     });
     setSelectedId(activeSoftware.id);
     setDraftColumns(null);
     setDraftWorklistCols(null);
     setDraftCustomFields(null);
+    setDraftPaymentCustomFields(null);
     setSoftwareSwitched(false);
     toast.success(`Saved settings for ${activeSoftware.name}`);
   }
@@ -292,7 +304,10 @@ export function TemplatesView() {
             <Columns3 aria-hidden /> Worklist Columns
           </TabsTrigger>
           <TabsTrigger value="fields" className={tab}>
-            <Shapes aria-hidden /> Template Fields
+            <Shapes aria-hidden /> Claim Template Fields
+          </TabsTrigger>
+          <TabsTrigger value="payment-fields" className={tab}>
+            <CreditCard aria-hidden /> Payment Template Fields
           </TabsTrigger>
           <TabsTrigger value="software" className={tab}>
             <FileSpreadsheet aria-hidden /> Field Mapping
@@ -318,6 +333,22 @@ export function TemplatesView() {
             isAdmin={isAdmin}
           />
         </TabsContent>
+        <TabsContent value="payment-fields">
+          <CustomFieldsTab
+            key={`payment-${activeSoftware?.id}`}
+            customFields={currentPaymentCustomFields}
+            softwareName={activeSoftware?.name}
+            mappedColumns={currentColumns}
+            worklistColumns={currentWorklistCols}
+            onChangeCustomFields={setDraftPaymentCustomFields}
+            isAdmin={isAdmin}
+            title="Payment template fields"
+            description="Define payment upload file fields here. Once added and saved, they appear in the Payment Template Fields dropdown in Field Mapping."
+            placeholder="e.g. Paid Amount"
+            emptyMessage="No payment template fields yet."
+            usageMode="payment"
+          />
+        </TabsContent>
         <TabsContent value="software">
           {activeSoftware && (
             <SoftwareTab
@@ -326,6 +357,7 @@ export function TemplatesView() {
               worklistColumns={currentWorklistCols}
               onChangeColumns={setDraftColumns}
               customFields={currentCustomFields}
+              paymentCustomFields={currentPaymentCustomFields}
               errors={mappingErrors}
               isAdmin={isAdmin}
             />

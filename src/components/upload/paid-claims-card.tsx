@@ -7,7 +7,7 @@ import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
-import { isClosed, matchPaidRows, type PaidOutcome, type PaidRowResult } from "@/lib/claims";
+import { isClosed, matchPaidRowsForSoftware, type PaidOutcome, type PaidRowResult } from "@/lib/claims";
 import { normalizeHeader } from "@/lib/excel/columns";
 import { rowsToPaidFileRows } from "@/lib/excel/claims-import";
 import { downloadPaidClaimsTemplate } from "@/lib/excel/paid-template";
@@ -15,7 +15,7 @@ import { buildPaidClaimsSample } from "@/lib/excel/sample";
 import { CLAIM_FILE_RULES } from "@/lib/excel/validate";
 import { pluralize } from "@/lib/format";
 import { uid, useDemoStore } from "@/lib/store/demo-store";
-import { isManualMapping, resolveColumnField, softwareAliasMap } from "@/lib/templates";
+import { isManualMapping, NOT_MAPPED, resolveColumnField, softwareAliasMap } from "@/lib/templates";
 import { useCurrentUser } from "@/lib/store/selectors";
 import type { Software } from "@/lib/types";
 import { ColumnsHint } from "./columns-hint";
@@ -43,8 +43,16 @@ export function PaidClaimsCard({ software }: { software: Software | undefined })
   const applyPaidClaims = useDemoStore((s) => s.applyPaidClaims);
   const uploader = useCurrentUser().name;
 
+  const customFields = useMemo(
+    () => software?.customFields ?? globalCustomFields,
+    [software?.customFields, globalCustomFields],
+  );
+  const paymentCustomFields = useMemo(
+    () => software?.paymentCustomFields ?? [],
+    [software?.paymentCustomFields],
+  );
+
   const { paidRequired, paidOptional, paidColumns, paidAliases, paidHeaders } = useMemo(() => {
-    const customFields = software?.customFields ?? globalCustomFields;
     const colFor = (keys: string[], labelRe: RegExp, fallback: string) => {
       const match = software?.columns.find((c) => {
         if (c.hidden || isManualMapping(c) || !c.header.trim()) return false;
@@ -61,8 +69,23 @@ export function PaidClaimsCard({ software }: { software: Software | undefined })
     const paymentDate = "Payment Date";
     const transactionBy = colFor(["transactionBy"], /^transaction\s*by$/i, "Transaction By");
     const paidAmount = colFor(["paidAmount"], /^paid\s*amount$/i, "Paid Amount");
-    const req = [patient, dos];
-    const opt = [acctNo, paymentDate, transactionBy, paidAmount].filter((c) => !req.includes(c));
+
+    const searchKeyHeaders = (software?.columns ?? [])
+      .filter((c) => c.searchKey && !c.hidden)
+      .map((c) => {
+        const pay = c.paymentHeader?.trim();
+        return pay && pay.toLowerCase() !== NOT_MAPPED.toLowerCase() ? pay : c.header.trim();
+      })
+      .filter((h) => h && !isManualMapping({ header: h }));
+
+    const req = searchKeyHeaders.length > 0 ? Array.from(new Set(searchKeyHeaders)) : [patient, dos];
+    const mappedPaymentHeaders = (software?.columns ?? [])
+      .map((c) => c.paymentHeader?.trim() ?? "")
+      .filter((h) => h && h.toLowerCase() !== NOT_MAPPED.toLowerCase());
+    const extraPaymentFieldLabels = paymentCustomFields.map((f) => f.label.trim()).filter(Boolean);
+    const opt = Array.from(
+      new Set([acctNo, paymentDate, transactionBy, paidAmount, ...mappedPaymentHeaders, ...extraPaymentFieldLabels]),
+    ).filter((c) => !req.includes(c));
     const cols = [...req, ...opt];
     const baseAliases = software ? softwareAliasMap(software) : {};
     const mergedAliases: Record<string, string[]> = {
@@ -81,7 +104,7 @@ export function PaidClaimsCard({ software }: { software: Software | undefined })
       paidAliases: mergedAliases,
       paidHeaders: { patientName: patient, serviceDate: dos, acctNo, paymentDate, transactionBy, paidAmount },
     };
-  }, [software, globalCustomFields]);
+  }, [software, customFields, paymentCustomFields]);
 
   const upload = useSpreadsheetUpload(CLAIM_FILE_RULES, paidRequired, paidOptional, undefined, paidAliases);
   const [submitting, setSubmitting] = useState(false);
@@ -96,7 +119,10 @@ export function PaidClaimsCard({ software }: { software: Software | undefined })
     () => (upload.parsed ? rowsToPaidFileRows(upload.parsed.rows, upload.parsed.rowNumbers, paidHeaders) : []),
     [upload.parsed, paidHeaders],
   );
-  const previewMatches = useMemo(() => matchPaidRows(fileRows, claims), [fileRows, claims]);
+  const previewMatches = useMemo(
+    () => matchPaidRowsForSoftware(fileRows, claims, software, customFields, paymentCustomFields),
+    [fileRows, claims, software, customFields, paymentCustomFields],
+  );
 
   const handleSample = async () => {
     if (claims.every(isClosed)) {
@@ -122,7 +148,13 @@ export function PaidClaimsCard({ software }: { software: Software | undefined })
     await sleep(900);
 
     // Match against the latest worklist, not the snapshot from when the file was picked.
-    const results = matchPaidRows(fileRows, useDemoStore.getState().claims);
+    const results = matchPaidRowsForSoftware(
+      fileRows,
+      useDemoStore.getState().claims,
+      software,
+      customFields,
+      paymentCustomFields,
+    );
     const updated = results.filter((r) => r.outcome === "updated").length;
     const notFound = results.filter((r) => r.outcome === "notFound").length;
     applyPaidClaims(results, {

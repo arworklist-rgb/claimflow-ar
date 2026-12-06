@@ -19,8 +19,11 @@ export async function hydrateAllFromSupabase(force = false): Promise<void> {
   if (hydratedOnce && !force) return;
   hydratedOnce = true;
 
+  let softwareAliases: Record<string, string> = {};
   await Promise.all([
-    hydrateTemplatesFromSupabase(),
+    hydrateTemplatesFromSupabase().then((aliases) => {
+      softwareAliases = aliases;
+    }),
     (async () => {
       const rows = await fetchJson<
         Array<{
@@ -40,7 +43,9 @@ export async function hydrateAllFromSupabase(force = false): Promise<void> {
           code: r.code,
           name: r.name,
           npi: r.npi ?? undefined,
-          softwareId: r.software_template_id ?? undefined,
+          softwareId: r.software_template_id
+            ? softwareAliases[r.software_template_id] ?? r.software_template_id
+            : undefined,
           status: r.status,
           userIds: Array.isArray(r.user_practices) ? r.user_practices.map((up) => up.user_id) : [],
           createdAt: r.created_at,

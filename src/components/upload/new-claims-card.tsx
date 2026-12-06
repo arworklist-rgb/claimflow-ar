@@ -100,7 +100,7 @@ export function NewClaimsCard({ software }: { software: Software | undefined }) 
     [software, required, upload.parsed],
   );
   const optionalMissing = optional.filter((c) => upload.parsed && !upload.parsed.columns.includes(c));
-  const claimIdMissing = upload.parsed?.missing.includes(claimNoHeader) ?? false;
+  const claimIdMissing = required.includes(claimNoHeader) && (upload.parsed?.missing.includes(claimNoHeader) ?? false);
 
   const handleSample = async () => {
     setResult(null);

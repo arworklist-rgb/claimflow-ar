@@ -11,7 +11,12 @@ interface CustomFieldsMetaEntry {
   items: CustomField[];
 }
 
-type SoftwareMetaEntry = WorklistMetaEntry | CustomFieldsMetaEntry;
+interface PaymentCustomFieldsMetaEntry {
+  __meta: "paymentCustomFields";
+  items: CustomField[];
+}
+
+type SoftwareMetaEntry = WorklistMetaEntry | CustomFieldsMetaEntry | PaymentCustomFieldsMetaEntry;
 
 interface TemplatesApiResponse {
   softwares: Array<{
@@ -20,6 +25,7 @@ interface TemplatesApiResponse {
     status: "Active" | "Inactive";
     columns_json: Array<SoftwareColumn | SoftwareMetaEntry>;
   }>;
+  softwareIdAliases?: Record<string, string>;
   customFields: Array<{
     id: string;
     field_key: string;
@@ -45,14 +51,15 @@ function mapSqlTypeToApp(row: TemplatesApiResponse["customFields"][number]): Fie
   return "text";
 }
 
-export async function hydrateTemplatesFromSupabase(): Promise<void> {
+export async function hydrateTemplatesFromSupabase(): Promise<Record<string, string>> {
   try {
     const res = await fetch("/api/v1/templates", { cache: "no-store" });
-    if (!res.ok) return;
+    if (!res.ok) return {};
     const json = (await res.json()) as { data?: TemplatesApiResponse };
     const payload = json.data;
-    if (!payload) return;
+    if (!payload) return {};
 
+    const aliases = payload.softwareIdAliases ?? {};
     const patch: Partial<{ softwares: Software[]; customFields: CustomField[]; worklistColumns: WorklistColumn[] }> = {};
 
     if (payload.softwares.length > 0) {
@@ -66,6 +73,10 @@ export async function hydrateTemplatesFromSupabase(): Promise<void> {
           (item): item is CustomFieldsMetaEntry =>
             typeof item === "object" && item !== null && "__meta" in item && item.__meta === "customFields",
         );
+        const payMeta = raw.find(
+          (item): item is PaymentCustomFieldsMetaEntry =>
+            typeof item === "object" && item !== null && "__meta" in item && item.__meta === "paymentCustomFields",
+        );
         const cols = raw.filter(
           (item): item is SoftwareColumn =>
             typeof item === "object" && item !== null && !("__meta" in item),
@@ -77,6 +88,7 @@ export async function hydrateTemplatesFromSupabase(): Promise<void> {
           columns: cols,
           ...(meta && Array.isArray(meta.items) ? { worklistColumns: meta.items } : {}),
           ...(cfMeta && Array.isArray(cfMeta.items) ? { customFields: cfMeta.items } : {}),
+          ...(payMeta && Array.isArray(payMeta.items) ? { paymentCustomFields: payMeta.items } : {}),
         };
       });
     }
@@ -99,15 +111,30 @@ export async function hydrateTemplatesFromSupabase(): Promise<void> {
       }));
     }
 
-    if (Object.keys(patch).length > 0) {
-      useDemoStore.setState(patch);
+    if (Object.keys(patch).length > 0 || Object.keys(aliases).length > 0) {
+      useDemoStore.setState((s) => ({
+        ...patch,
+        ...(Object.keys(aliases).length > 0
+          ? {
+              practices: s.practices.map((p) =>
+                p.softwareId && aliases[p.softwareId] ? { ...p, softwareId: aliases[p.softwareId] } : p,
+              ),
+              selectedSoftwareId:
+                s.selectedSoftwareId && aliases[s.selectedSoftwareId]
+                  ? aliases[s.selectedSoftwareId]
+                  : s.selectedSoftwareId,
+            }
+          : {}),
+      }));
     }
+    return aliases;
   } catch {
     // Keep current store state if offline / unauthenticated
+    return {};
   }
 }
 
-export async function saveSoftwareToSupabase(software: Software): Promise<void> {
+export async function saveSoftwareToSupabase(software: Software): Promise<string | null> {
   try {
     const columnsPayload: Array<SoftwareColumn | SoftwareMetaEntry> = [
       ...software.columns,
@@ -116,6 +143,9 @@ export async function saveSoftwareToSupabase(software: Software): Promise<void> 
         : []),
       ...(software.customFields
         ? [{ __meta: "customFields" as const, items: software.customFields }]
+        : []),
+      ...(software.paymentCustomFields
+        ? [{ __meta: "paymentCustomFields" as const, items: software.paymentCustomFields }]
         : []),
     ];
     const res = await fetch("/api/v1/templates", {
@@ -129,16 +159,30 @@ export async function saveSoftwareToSupabase(software: Software): Promise<void> 
         columns_json: columnsPayload,
       }),
     });
-    if (!res.ok) return;
+    if (!res.ok) return null;
     const json = (await res.json()) as { data?: { id?: string } };
-    const savedId = json.data?.id;
+    const savedId = json.data?.id ?? null;
     if (savedId && savedId !== software.id) {
+      const affectedPractices = useDemoStore
+        .getState()
+        .practices.filter((p) => p.softwareId === software.id && UUID_RE.test(p.id));
       useDemoStore.setState((s) => ({
         softwares: s.softwares.map((sw) => (sw.id === software.id ? { ...sw, id: savedId } : sw)),
+        practices: s.practices.map((p) => (p.softwareId === software.id ? { ...p, softwareId: savedId } : p)),
+        selectedSoftwareId: s.selectedSoftwareId === software.id ? savedId : s.selectedSoftwareId,
       }));
+      for (const p of affectedPractices) {
+        void fetch(`/api/v1/practices/${p.id}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ software_template_id: savedId }),
+        });
+      }
     }
+    return savedId;
   } catch {
     // Non-blocking fallback
+    return null;
   }
 }
 

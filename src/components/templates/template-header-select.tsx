@@ -10,31 +10,36 @@ interface TemplateHeaderSelectProps {
   onChange: (header: string) => void;
   customFields: CustomField[];
   usedHeaders?: string[];
+  defaultOption?: string;
+  groupLabel?: string;
   disabled?: boolean;
   "aria-label": string;
   className?: string;
 }
 
-/** Dropdown of Template Fields (excluding values already mapped on other rows), plus "Manual data input". */
+/** Dropdown of Template Fields (excluding values already mapped on other rows), plus a default option. */
 export function TemplateHeaderSelect({
   value,
   onChange,
   customFields,
   usedHeaders = [],
+  defaultOption = MANUAL_DATA_INPUT,
+  groupLabel = "Claim Template Fields",
   disabled,
   className,
   ...rest
 }: TemplateHeaderSelectProps) {
   const { customOptions, normalizedValue } = useMemo(() => {
+    const defaultLower = defaultOption.trim().toLowerCase();
     const valueLower = value.trim().toLowerCase();
     const usedSet = new Set(
       usedHeaders
         .map((h) => h.trim().toLowerCase())
-        .filter((h) => h && h !== MANUAL_DATA_INPUT.toLowerCase() && h !== valueLower),
+        .filter((h) => h && h !== defaultLower && h !== valueLower),
     );
 
     const seenLower = new Set<string>();
-    const canonicalByLower = new Map<string, string>([[MANUAL_DATA_INPUT.toLowerCase(), MANUAL_DATA_INPUT]]);
+    const canonicalByLower = new Map<string, string>([[defaultLower, defaultOption]]);
 
     const customLabels: string[] = [];
     for (const f of customFields) {
@@ -47,22 +52,22 @@ export function TemplateHeaderSelect({
 
     return {
       customOptions: customLabels,
-      normalizedValue: canonicalByLower.get(valueLower) ?? value,
+      normalizedValue: canonicalByLower.get(valueLower) ?? (value.trim() ? value : defaultOption),
     };
-  }, [customFields, usedHeaders, value]);
+  }, [customFields, usedHeaders, value, defaultOption]);
 
   return (
     <Select value={normalizedValue} onValueChange={onChange} disabled={disabled}>
       <SelectTrigger aria-label={rest["aria-label"]} className={className ?? "h-9 w-full bg-card"}>
-        <SelectValue placeholder={MANUAL_DATA_INPUT} />
+        <SelectValue placeholder={defaultOption} />
       </SelectTrigger>
       <SelectContent className="max-h-72">
-        <SelectItem value={MANUAL_DATA_INPUT}>{MANUAL_DATA_INPUT}</SelectItem>
+        <SelectItem value={defaultOption}>{defaultOption}</SelectItem>
         {customOptions.length > 0 && (
           <>
             <SelectSeparator />
             <SelectGroup>
-              <SelectLabel>Template Fields</SelectLabel>
+              <SelectLabel>{groupLabel}</SelectLabel>
               {customOptions.map((opt) => (
                 <SelectItem key={opt} value={opt}>
                   {opt}
