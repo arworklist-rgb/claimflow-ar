@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { MailPlus, Shield, UserCheck, Users } from "lucide-react";
+import { Shield, UserCheck, UserPlus, Users } from "lucide-react";
 import { toast } from "sonner";
 import { PageHeader } from "@/components/shared/page-header";
 import { StatCard } from "@/components/shared/stat-card";
@@ -13,27 +13,83 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { useDemoStore } from "@/lib/store/demo-store";
+import type { User } from "@/lib/types";
 
 const RBAC_ROLES = [
-  { key: "super_admin", name: "Super Admin", access: "Platform-wide administration" },
+  { key: "super_admin", name: "Super Admin", access: "Settings only" },
   { key: "org_admin", name: "Organization Admin", access: "Manage organization, practices and users" },
-  { key: "manager", name: "Manager", access: "Manage teams, claims and reports" },
-  { key: "ar_1", name: "AR 1", access: "Initial claim investigation and follow-ups" },
-  { key: "ar_2", name: "AR 2", access: "Advanced investigation and escalations" },
+  { key: "manager", name: "Manager", access: "Access to all practices" },
+  { key: "ar_1", name: "AR 1", access: "Access to assigned practices only" },
+  { key: "ar_2", name: "AR 2", access: "Access to all practices" },
   { key: "viewer", name: "Viewer", access: "Read-only access" },
 ];
+
+export function validateDefaultPassword(password: string): string | null {
+  if (password.length < 8 || password.length > 10) {
+    return "Default password must be 8 to 10 characters.";
+  }
+  if (!/[A-Z]/.test(password)) {
+    return "Default password must include at least 1 uppercase letter.";
+  }
+  if (!/[0-9]/.test(password)) {
+    return "Default password must include at least 1 number.";
+  }
+  if (!/[^A-Za-z0-9]/.test(password)) {
+    return "Default password must include at least 1 special character.";
+  }
+  return null;
+}
+
+function mapRoleKeyToDemoRole(roleKey: string): User["role"] {
+  switch (roleKey) {
+    case "super_admin":
+    case "org_admin":
+    case "manager":
+      return "Admin";
+    case "ar_2":
+      return "Coder";
+    default:
+      return "AR Specialist";
+  }
+}
 
 export function UsersRolesView() {
   const users = useDemoStore((s) => s.users);
   const practices = useDemoStore((s) => s.practices);
+  const addUser = useDemoStore((s) => s.addUser);
+  const [firstName, setFirstName] = useState("");
+  const [lastName, setLastName] = useState("");
   const [inviteEmail, setInviteEmail] = useState("");
+  const [defaultPassword, setDefaultPassword] = useState("");
   const [inviteRole, setInviteRole] = useState("ar_1");
+  const [formError, setFormError] = useState<string | null>(null);
 
-  function handleInvite(e: React.FormEvent) {
+  function handleAddUser(e: React.FormEvent) {
     e.preventDefault();
-    if (!inviteEmail.trim()) return;
-    toast.success(`Invitation queued for ${inviteEmail} (${inviteRole})`);
+    const first = firstName.trim();
+    const last = lastName.trim();
+    const email = inviteEmail.trim();
+    if (!first || !last || !email) {
+      setFormError("First name, last name, and email address are required.");
+      return;
+    }
+    const pwErr = validateDefaultPassword(defaultPassword);
+    if (pwErr) {
+      setFormError(pwErr);
+      return;
+    }
+    if (users.some((u) => u.email.toLowerCase() === email.toLowerCase())) {
+      setFormError(`A user with email "${email}" already exists.`);
+      return;
+    }
+    const fullName = `${first} ${last}`;
+    addUser({ name: fullName, email, role: mapRoleKeyToDemoRole(inviteRole) });
+    setFirstName("");
+    setLastName("");
     setInviteEmail("");
+    setDefaultPassword("");
+    setFormError(null);
+    toast.success(`Added user ${fullName} (${email})`);
   }
 
   return (
@@ -51,36 +107,78 @@ export function UsersRolesView() {
 
       <Card>
         <CardHeader>
-          <CardTitle>Invite Employee</CardTitle>
-          <CardDescription>Send an organization invitation with pre-assigned role and practice access.</CardDescription>
+          <CardTitle>Add User</CardTitle>
+          <CardDescription>Create a user account with role and default password (8–10 chars, 1 uppercase, 1 number, 1 special character).</CardDescription>
         </CardHeader>
         <CardContent>
-          <form onSubmit={handleInvite} className="flex flex-col gap-3 sm:flex-row sm:items-end">
-            <div className="flex-1 space-y-1.5">
-              <Label htmlFor="invite-email">Email Address</Label>
-              <Input
-                id="invite-email"
-                type="email"
-                required
-                placeholder="specialist@billingteam.com"
-                value={inviteEmail}
-                onChange={(e) => setInviteEmail(e.target.value)}
-              />
+          <form onSubmit={handleAddUser} className="space-y-3" noValidate>
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+              <div className="space-y-1.5">
+                <Label htmlFor="user-first-name">First Name</Label>
+                <Input
+                  id="user-first-name"
+                  required
+                  placeholder="Jane"
+                  value={firstName}
+                  onChange={(e) => setFirstName(e.target.value)}
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="user-last-name">Last Name</Label>
+                <Input
+                  id="user-last-name"
+                  required
+                  placeholder="Doe"
+                  value={lastName}
+                  onChange={(e) => setLastName(e.target.value)}
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="invite-email">Email Address</Label>
+                <Input
+                  id="invite-email"
+                  type="email"
+                  required
+                  placeholder="specialist@billingteam.com"
+                  value={inviteEmail}
+                  onChange={(e) => setInviteEmail(e.target.value)}
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="user-default-password">Default Password</Label>
+                <Input
+                  id="user-default-password"
+                  type="password"
+                  required
+                  minLength={8}
+                  maxLength={10}
+                  placeholder="8–10 chars (A-Z, 0-9, !@#)"
+                  value={defaultPassword}
+                  onChange={(e) => setDefaultPassword(e.target.value)}
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label>Role</Label>
+                <Select value={inviteRole} onValueChange={setInviteRole}>
+                  <SelectTrigger><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    {RBAC_ROLES.map((r) => (
+                      <SelectItem key={r.key} value={r.key}>{r.name}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
             </div>
-            <div className="w-full space-y-1.5 sm:w-56">
-              <Label>Role</Label>
-              <Select value={inviteRole} onValueChange={setInviteRole}>
-                <SelectTrigger><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  {RBAC_ROLES.map((r) => (
-                    <SelectItem key={r.key} value={r.key}>{r.name}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              {formError ? (
+                <p role="alert" className="text-sm text-destructive">{formError}</p>
+              ) : (
+                <span />
+              )}
+              <Button type="submit">
+                <UserPlus className="size-4" /> Add User
+              </Button>
             </div>
-            <Button type="submit">
-              <MailPlus className="size-4" /> Send Invite
-            </Button>
           </form>
         </CardContent>
       </Card>

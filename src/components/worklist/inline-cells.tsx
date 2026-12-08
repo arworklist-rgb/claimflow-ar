@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { ACTION_STYLES } from "@/components/shared/status-badge";
+import { useDemoStore } from "@/lib/store/demo-store";
 import { CLAIM_ACTIONS, SUBMITTED_STATUSES, type ClaimAction, type SubmittedStatus } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -18,28 +19,36 @@ function Isolated({ children, className }: { children: React.ReactNode; classNam
   );
 }
 
-/** The Action as a coloured badge that is also its own dropdown. */
+/** The Claim Status as a coloured badge that is also its own dropdown. */
 export function ActionSelect({ value, onChange }: { value: ClaimAction; onChange: (next: ClaimAction) => void }) {
+  const claimStatuses = useDemoStore((s) => s.claimStatuses);
+  const statuses = claimStatuses.length > 0 ? claimStatuses : [...CLAIM_ACTIONS];
+  const style = ACTION_STYLES[value as keyof typeof ACTION_STYLES];
+
   return (
     <Isolated>
       <Select value={value} onValueChange={(v) => onChange(v as ClaimAction)}>
         <SelectTrigger
           size="sm"
-          aria-label={`Action: ${value}. Change`}
+          aria-label={`Claim Status: ${value}. Change`}
           className={cn(
             "h-7 w-auto gap-1.5 rounded-full border-transparent py-0 pr-1.5 pl-2.5 text-xs font-semibold shadow-none hover:brightness-95 dark:bg-transparent dark:hover:bg-transparent",
-            ACTION_STYLES[value].badge,
+            style?.badge ?? "bg-muted text-foreground",
           )}
         >
+          <span aria-hidden className={cn("size-1.5 rounded-full", style?.dot ?? "bg-slate-400")} />
           <SelectValue />
         </SelectTrigger>
         <SelectContent>
-          {CLAIM_ACTIONS.map((a) => (
-            <SelectItem key={a} value={a}>
-              <span aria-hidden className={cn("size-2 rounded-full", ACTION_STYLES[a].dot)} />
-              {a}
-            </SelectItem>
-          ))}
+          {statuses.map((a) => {
+            const itemStyle = ACTION_STYLES[a as keyof typeof ACTION_STYLES];
+            return (
+              <SelectItem key={a} value={a}>
+                <span aria-hidden className={cn("size-2 rounded-full", itemStyle?.dot ?? "bg-slate-400")} />
+                {a}
+              </SelectItem>
+            );
+          })}
         </SelectContent>
       </Select>
     </Isolated>

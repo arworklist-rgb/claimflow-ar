@@ -17,12 +17,12 @@ export const isClosed = (c: Claim) => c.action === PAID_ACTION;
 /** Outstanding balance: the file's balance (or the charge), and nothing once the claim is Paid and closed. */
 export const balanceOf = (c: Claim) => (isClosed(c) ? 0 : (c.balance ?? c.billedAmount));
 
-/** The aging figure from the file, else whole days since Date of Service (falling back to billed / claim date). */
+/** Live aging in whole days from Date of Service (`c.dos`) and `now` (falling back to billed/claim date or stored aging). */
 export function ageInDays(c: Claim, now = Date.now()): number | null {
-  if (c.aging !== undefined && Number.isFinite(c.aging)) return Math.max(0, Math.round(c.aging));
   const t = Date.parse(c.dos || c.billedDate || c.claimDate);
-  if (Number.isNaN(t)) return null;
-  return Math.max(0, Math.floor((now - t) / 86_400_000));
+  if (!Number.isNaN(t)) return Math.max(0, Math.floor((now - t) / 86_400_000));
+  if (c.aging !== undefined && Number.isFinite(c.aging)) return Math.max(0, Math.round(c.aging));
+  return null;
 }
 
 /** New: up to 20 days, 30: 21-30, 60: 31-60, 60+: older. */
@@ -253,13 +253,14 @@ export function matchPaidRowsForSoftware(
       const formatted = formatPaymentValue(rawVal, payDef?.type ?? claimDef?.type ?? "text");
       if (col.field) extraUpdates[col.field] = formatted;
       if (claimDef) extraUpdates[claimDef.key] = formatted;
+      if (payDef) extraUpdates[payDef.key] = formatted;
 
       const builtInHint = inferBuiltInKey(payHeader) ?? inferBuiltInKey(claimDef?.label ?? col.header);
-      if (builtInHint === "paidAmount" || /paid\s*amount/i.test(payHeader)) {
+      if (builtInHint === "paidAmount" || /^(paid\s*amount|amount)$/i.test(payHeader)) {
         paidAmountOverride = parseAmount(rawVal);
       } else if (/transaction\s*by/i.test(payHeader)) {
         transactionByOverride = rawVal;
-      } else if (/payment\s*date|paid\s*date/i.test(payHeader)) {
+      } else if (/^(payment\s*date|paid\s*date|dated)$/i.test(payHeader)) {
         paymentDateOverride = rawVal;
       }
     }

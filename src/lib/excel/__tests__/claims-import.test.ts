@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { matchPaidRowsForSoftware } from "@/lib/claims";
+import { ageInDays, matchPaidRowsForSoftware } from "@/lib/claims";
+import { validateDefaultPassword } from "@/components/settings/users-roles-view";
 import { rowsToClaims } from "../claims-import";
 import { matchColumn } from "../columns";
 import type { Claim, CustomField, Practice, Software } from "@/lib/types";
@@ -151,7 +152,14 @@ describe("CUREMD upload matching and claims import", () => {
 
     expect(results[0].outcome).toBe("updated");
     expect(results[0].claimId).toBe("clm-1");
-    expect(results[0].extraUpdates).toEqual({ x_acct: "6693", x_dos: "2026-11-09", x_paid: "25" });
+    expect(results[0].extraUpdates).toMatchObject({
+      x_acct: "6693",
+      x_dos: "2026-11-09",
+      x_paid: "25",
+      p_acct: "6693",
+      p_dos: "2026-11-09",
+      p_amt: "25",
+    });
     expect(results[1].outcome).toBe("notFound");
     expect(results[1].reason).toBe("Not found");
   });
@@ -196,5 +204,36 @@ describe("CUREMD upload matching and claims import", () => {
     expect(result.claims).toHaveLength(2);
     expect(result.claims[0]).toMatchObject({ account: "6693", patientName: "Abrams, test" });
     expect(result.claims[0].claimId).toMatch(/^CLM-/);
+  });
+
+  it("calculates live aging from Date of Service and current date", () => {
+    const now = Date.UTC(2026, 11, 8);
+    const claim = {
+      id: "clm-age",
+      claimId: "CLM-AGE",
+      patientName: "Test",
+      claimDate: "2026-11-01",
+      responsible: "BCBS",
+      provider: "ABC",
+      dos: "2026-11-08",
+      billedDate: "2026-11-09",
+      aging: 5, // stale value should be overridden by live DOS calculation
+      cpt: "99213",
+      billedAmount: 100,
+      denialCodes: [],
+      practiceId: "p-1",
+      practiceName: "Family Practice",
+      action: "New" as const,
+    };
+    expect(ageInDays(claim, now)).toBe(30);
+  });
+
+  it("validates default password rules (8-10 chars, 1 upper, 1 digit, 1 special)", () => {
+    expect(validateDefaultPassword("Pass123!")).toBeNull();
+    expect(validateDefaultPassword("short1!")).not.toBeNull();
+    expect(validateDefaultPassword("TooLongPass1!")).not.toBeNull();
+    expect(validateDefaultPassword("lowercase1!")).not.toBeNull();
+    expect(validateDefaultPassword("NoDigits!!")).not.toBeNull();
+    expect(validateDefaultPassword("NoSpecial1")).not.toBeNull();
   });
 });

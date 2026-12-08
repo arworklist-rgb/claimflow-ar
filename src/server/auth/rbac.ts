@@ -84,7 +84,7 @@ export function requirePermission(ctx: AuthContext, permissionKey: string) {
 }
 
 export function requirePracticeAccess(ctx: AuthContext, practiceId: string) {
-  if (ctx.roleKey === "super_admin" || ctx.roleKey === "org_admin" || ctx.roleKey === "manager") {
+  if (ctx.roleKey === "super_admin" || ctx.roleKey === "org_admin" || ctx.roleKey === "manager" || ctx.roleKey === "ar_2") {
     return;
   }
   if (!ctx.practiceIds.includes(practiceId)) {

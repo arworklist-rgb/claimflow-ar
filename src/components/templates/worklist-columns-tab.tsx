@@ -16,16 +16,21 @@ import type { WorklistColumn } from "@/lib/types";
 const MAX_COLUMNS = 50;
 
 const FIXED_COLUMNS = [
+  { name: "Date of Service", note: "used for Aging calculation" },
   { name: "Denial Code", note: "picked inside the app" },
   { name: "Comment", note: "latest note on the claim" },
-  { name: "Action", note: "edited in the table" },
+  { name: "Claim Status", note: "edited in the table" },
   { name: "Submission Status", note: "First / Second / Third" },
   { name: "Date", note: "last time the team worked it" },
   { name: "AR Level 1 & AR Level 2", note: "who uploaded / worked the claim" },
   { name: "Transaction By", note: "from the paid file" },
   { name: "Date/Time Stamp", note: "record created timestamp" },
+  { name: "Aging", note: "calculated from Date of Service" },
   { name: "Actions", note: "edit icon, pinned right" },
 ];
+
+const isLockedDateOfService = (c: Pick<WorklistColumn, "field" | "label">) =>
+  c.field === "dos" || /^(date\s*of\s*service|service\s*date)$/i.test(c.label.trim());
 
 interface WorklistColumnsTabProps {
   columns: WorklistColumn[];
@@ -135,6 +140,7 @@ export function WorklistColumnsTab({
             <tbody>
               {columns.map((c, i) => {
                 const inUse = mappedFieldSet.has(c.field);
+                const locked = isLockedDateOfService(c);
                 return (
                   <tr key={c.id} className="border-t align-middle">
                     <td className="px-4 py-2 text-muted-foreground tabular-nums">{i + 1}</td>
@@ -142,35 +148,39 @@ export function WorklistColumnsTab({
                       <Input
                         aria-label={`Worklist column ${i + 1} name`}
                         value={c.label}
-                        onChange={(e) => patch(c.id, { label: e.target.value })}
-                        disabled={readOnly}
-                        className="h-9 bg-card"
+                        onChange={(e) => {
+                          if (!locked) patch(c.id, { label: e.target.value });
+                        }}
+                        disabled={readOnly || locked}
+                        className={locked ? "h-9 bg-muted text-muted-foreground" : "h-9 bg-card"}
                       />
                     </td>
                     {!readOnly && (
                       <td className="px-3 py-2 text-right">
-                        <Tooltip>
-                          <TooltipTrigger asChild>
-                            <span className="inline-flex">
-                              <Button
-                                type="button"
-                                variant="ghost"
-                                size="icon-sm"
-                                aria-label={`Remove worklist column ${i + 1}`}
-                                disabled={inUse}
-                                className={inUse ? "opacity-40" : "hover:text-destructive"}
-                                onClick={() => onChangeColumns(columns.filter((x) => x.id !== c.id))}
-                              >
-                                <Trash2 />
-                              </Button>
-                            </span>
-                          </TooltipTrigger>
-                          <TooltipContent>
-                            {inUse
-                              ? `Used in Field Mapping (${softwareName ?? "this software"}) — cannot delete`
-                              : "Delete unused column"}
-                          </TooltipContent>
-                        </Tooltip>
+                        {!locked && (
+                          <Tooltip>
+                            <TooltipTrigger asChild>
+                              <span className="inline-flex">
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="icon-sm"
+                                  aria-label={`Remove worklist column ${i + 1}`}
+                                  disabled={inUse}
+                                  className={inUse ? "opacity-40" : "hover:text-destructive"}
+                                  onClick={() => onChangeColumns(columns.filter((x) => x.id !== c.id))}
+                                >
+                                  <Trash2 />
+                                </Button>
+                              </span>
+                            </TooltipTrigger>
+                            <TooltipContent>
+                              {inUse
+                                ? `Used in Field Mapping (${softwareName ?? "this software"}) — cannot delete`
+                                : "Delete unused column"}
+                            </TooltipContent>
+                          </Tooltip>
+                        )}
                       </td>
                     )}
                   </tr>

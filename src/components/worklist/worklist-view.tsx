@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Archive, ChevronDown, ClipboardList, Download, FileDown, Pencil, Plus, Upload } from "lucide-react";
 import { toast } from "sonner";
 import { useAuth } from "@/lib/auth/use-auth";
@@ -73,10 +73,16 @@ export function WorklistView() {
   const globalWorklistColumns = useDemoStore((s) => s.worklistColumns);
   const customFields = useDemoStore((s) => s.customFields);
   const softwares = useDemoStore((s) => s.softwares);
+  const claimStatuses = useDemoStore((s) => s.claimStatuses);
   const currentUser = useCurrentUser().name;
 
-  // Ages are computed against one timestamp per mount so rows and buckets always agree.
-  const [now] = useState(() => Date.now());
+  // Ages are computed against current time and refreshed whenever the Worklist is opened or focused.
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const onFocus = () => setNow(Date.now());
+    window.addEventListener("focus", onFocus);
+    return () => window.removeEventListener("focus", onFocus);
+  }, []);
 
   const [bucket, setBucket] = useState<BucketFilter>("all");
   const [responsible, setResponsible] = useState("all");
@@ -294,8 +300,8 @@ export function WorklistView() {
       },
       {
         id: "action",
-        header: "Action",
-        sortValue: (c) => CLAIM_ACTIONS.indexOf(c.action),
+        header: "Claim Status",
+        sortValue: (c) => claimStatuses.indexOf(c.action),
         cell: (c) => <ActionSelect value={c.action} onChange={(next) => changeAction(c, next)} />,
       },
       {
@@ -377,6 +383,25 @@ export function WorklistView() {
             : `${formatDateNumeric(ts)} ${d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`;
         },
       },
+      ...(!worklistColumns.some((wc) => wc.visible && (wc.field === "aging" || /^aging$/i.test(wc.label.trim())))
+        ? [
+            {
+              id: "aging-fixed",
+              header: "Aging",
+              sortValue: (c: Claim) => ageInDays(c, now) ?? 0,
+              cell: (c: Claim) => {
+                const age = ageInDays(c, now);
+                const id = bucketOfAge(age);
+                return (
+                  <span className={cn("inline-flex rounded-md border px-2 py-0.5 text-xs font-semibold whitespace-nowrap tabular-nums", BUCKET_STYLES[id])}>
+                    {bucketShort(id)}
+                    {age !== null && ` · ${age}d`}
+                  </span>
+                );
+              },
+            },
+          ]
+        : []),
       {
         id: "edit",
         header: (
@@ -580,11 +605,14 @@ export function WorklistView() {
                   options={[{ value: "all", label: "All" }, ...responsibleParties.map((p) => ({ value: p, label: p }))]}
                 />
                 <LabeledSelect
-                  label="Action:"
+                  label="Claim Status:"
                   value={actionFilter}
                   onValueChange={setActionFilter}
                   className="w-64"
-                  options={[{ value: "all", label: "All actions" }, ...CLAIM_ACTIONS.map((a) => ({ value: a, label: a }))]}
+                  options={[
+                    { value: "all", label: "All statuses" },
+                    ...(claimStatuses.length > 0 ? claimStatuses : CLAIM_ACTIONS).map((a) => ({ value: a, label: a })),
+                  ]}
                 />
                 <LabeledSelect
                   label="Submitted Status:"

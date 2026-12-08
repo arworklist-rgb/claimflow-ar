@@ -16,7 +16,16 @@ interface PaymentCustomFieldsMetaEntry {
   items: CustomField[];
 }
 
-type SoftwareMetaEntry = WorklistMetaEntry | CustomFieldsMetaEntry | PaymentCustomFieldsMetaEntry;
+interface PaymentDefaultStatusMetaEntry {
+  __meta: "paymentDefaultStatus";
+  value: string;
+}
+
+type SoftwareMetaEntry =
+  | WorklistMetaEntry
+  | CustomFieldsMetaEntry
+  | PaymentCustomFieldsMetaEntry
+  | PaymentDefaultStatusMetaEntry;
 
 interface TemplatesApiResponse {
   softwares: Array<{
@@ -77,6 +86,10 @@ export async function hydrateTemplatesFromSupabase(): Promise<Record<string, str
           (item): item is PaymentCustomFieldsMetaEntry =>
             typeof item === "object" && item !== null && "__meta" in item && item.__meta === "paymentCustomFields",
         );
+        const payStatusMeta = raw.find(
+          (item): item is PaymentDefaultStatusMetaEntry =>
+            typeof item === "object" && item !== null && "__meta" in item && item.__meta === "paymentDefaultStatus",
+        );
         const cols = raw.filter(
           (item): item is SoftwareColumn =>
             typeof item === "object" && item !== null && !("__meta" in item),
@@ -89,6 +102,7 @@ export async function hydrateTemplatesFromSupabase(): Promise<Record<string, str
           ...(meta && Array.isArray(meta.items) ? { worklistColumns: meta.items } : {}),
           ...(cfMeta && Array.isArray(cfMeta.items) ? { customFields: cfMeta.items } : {}),
           ...(payMeta && Array.isArray(payMeta.items) ? { paymentCustomFields: payMeta.items } : {}),
+          ...(payStatusMeta?.value ? { paymentDefaultStatus: payStatusMeta.value } : {}),
         };
       });
     }
@@ -146,6 +160,9 @@ export async function saveSoftwareToSupabase(software: Software): Promise<string
         : []),
       ...(software.paymentCustomFields
         ? [{ __meta: "paymentCustomFields" as const, items: software.paymentCustomFields }]
+        : []),
+      ...(software.paymentDefaultStatus
+        ? [{ __meta: "paymentDefaultStatus" as const, value: software.paymentDefaultStatus }]
         : []),
     ];
     const res = await fetch("/api/v1/templates", {

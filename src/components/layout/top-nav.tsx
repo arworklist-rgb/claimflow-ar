@@ -147,14 +147,17 @@ function TopNavInner() {
     );
   }
 
-  const visibleSections = TOP_NAV_SECTIONS.map((section) => ({
-    ...section,
-    items: section.items.filter((item) => {
-      if (item.roles && !item.roles.includes(roleKey)) return false;
-      if (item.permission && !can(item.permission)) return false;
-      return true;
-    }),
-  })).filter((s) => s.items.length > 0);
+  const isSuperAdmin = roleKey === "super_admin";
+  const visibleSections = TOP_NAV_SECTIONS.filter((section) => !isSuperAdmin || section.title === "Platform")
+    .map((section) => ({
+      ...section,
+      items: section.items.filter((item) => {
+        if (item.roles && !item.roles.includes(roleKey)) return false;
+        if (item.permission && !can(item.permission)) return false;
+        return true;
+      }),
+    }))
+    .filter((s) => s.items.length > 0);
 
   const visibleSettings = PROFILE_SETTINGS_ITEMS.filter((item) => {
     if (item.roles && !item.roles.includes(roleKey)) return false;
@@ -184,13 +187,15 @@ function TopNavInner() {
 
         {/* Direct Dashboard link + Section Dropdowns */}
         <nav aria-label="Primary sections" className="ml-1 hidden min-w-0 flex-1 items-center gap-0.5 overflow-x-auto xl:flex min-[1440px]:ml-2 min-[1440px]:gap-1">
-          <Link
-            href="/dashboard"
-            prefetch={false}
-            className={cn(navBtn, pathname === "/dashboard" ? navActive : navIdle)}
-          >
-            Dashboard
-          </Link>
+          {!isSuperAdmin && (
+            <Link
+              href="/dashboard"
+              prefetch={false}
+              className={cn(navBtn, pathname === "/dashboard" ? navActive : navIdle)}
+            >
+              Dashboard
+            </Link>
+          )}
           {visibleSections.map((section) => {
             const anyActive = section.items.some((item) => isNavActive(item, pathname, search));
             return (

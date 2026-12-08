@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Layers, Plus } from "lucide-react";
+import { Layers, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { PageHeader } from "@/components/shared/page-header";
 import { Badge } from "@/components/ui/badge";
@@ -9,7 +9,8 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { CLAIM_ACTIONS } from "@/lib/types";
+import { useDemoStore } from "@/lib/store/demo-store";
+import { CLAIM_ACTIONS, DEFAULT_ACTION, PAID_ACTION } from "@/lib/types";
 
 const DEFAULT_BUCKETS = [
   { id: "b-1", label: "0-30 Days", min: 0, max: 30 },
@@ -19,17 +20,32 @@ const DEFAULT_BUCKETS = [
   { id: "b-5", label: "120+ Days", min: 121, max: null },
 ];
 
+const PROTECTED_STATUSES = new Set<string>([DEFAULT_ACTION, PAID_ACTION]);
+
 export function ClaimStatusBucketsView() {
-  const [statuses, setStatuses] = useState<string[]>([...CLAIM_ACTIONS]);
+  const claimStatuses = useDemoStore((s) => s.claimStatuses);
+  const addClaimStatus = useDemoStore((s) => s.addClaimStatus);
+  const deleteClaimStatus = useDemoStore((s) => s.deleteClaimStatus);
+  const statuses = claimStatuses.length > 0 ? claimStatuses : [...CLAIM_ACTIONS];
   const [newStatus, setNewStatus] = useState("");
 
   function handleAddStatus(e: React.FormEvent) {
     e.preventDefault();
     const val = newStatus.trim();
     if (!val) return;
-    setStatuses((prev) => [...prev, val]);
+    if (statuses.some((s) => s.toLowerCase() === val.toLowerCase())) {
+      toast.error(`“${val}” already exists.`);
+      return;
+    }
+    addClaimStatus(val);
     setNewStatus("");
     toast.success(`Added claim status "${val}"`);
+  }
+
+  function handleDeleteStatus(status: string) {
+    if (PROTECTED_STATUSES.has(status)) return;
+    deleteClaimStatus(status);
+    toast.success(`Deleted claim status "${status}"`);
   }
 
   return (
@@ -71,8 +87,8 @@ export function ClaimStatusBucketsView() {
 
         <Card>
           <CardHeader>
-            <CardTitle className="text-base">Claim Actions / Statuses</CardTitle>
-            <CardDescription>Available actions in the Worklist and lifecycle transition rules.</CardDescription>
+            <CardTitle className="text-base">Claim Statuses</CardTitle>
+            <CardDescription>Available claim statuses in the Worklist and lifecycle transition rules.</CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
             <form onSubmit={handleAddStatus} className="flex gap-2">
@@ -83,13 +99,28 @@ export function ClaimStatusBucketsView() {
               />
               <Button type="submit"><Plus className="size-4" /> Add</Button>
             </form>
-            <div className="flex flex-wrap gap-2">
-              {statuses.map((s) => (
-                <Badge key={s} variant={s === "Paid and closed" ? "default" : "secondary"}>
-                  {s}
-                </Badge>
-              ))}
-            </div>
+            <ul className="divide-y rounded-lg border">
+              {statuses.map((s) => {
+                const isProtected = PROTECTED_STATUSES.has(s);
+                return (
+                  <li key={s} className="flex items-center justify-between gap-3 px-3 py-2">
+                    <Badge variant={s === PAID_ACTION ? "default" : "secondary"}>{s}</Badge>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon-sm"
+                      aria-label={`Delete status ${s}`}
+                      disabled={isProtected}
+                      title={isProtected ? `"${s}" is a core lifecycle status and cannot be deleted` : `Delete ${s}`}
+                      className={isProtected ? "opacity-40" : "text-muted-foreground hover:text-destructive"}
+                      onClick={() => handleDeleteStatus(s)}
+                    >
+                      <Trash2 className="size-4" aria-hidden />
+                    </Button>
+                  </li>
+                );
+              })}
+            </ul>
           </CardContent>
         </Card>
       </div>

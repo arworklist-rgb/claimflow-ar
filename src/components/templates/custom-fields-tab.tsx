@@ -12,7 +12,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { pluralize } from "@/lib/format";
 import { useDemoStore } from "@/lib/store/demo-store";
 import { FIELD_TYPE_LABELS, uidShort } from "@/lib/templates";
-import type { CustomField, FieldType, SoftwareColumn, WorklistColumn } from "@/lib/types";
+import { CLAIM_ACTIONS, PAID_ACTION, type CustomField, type FieldType, type SoftwareColumn, type WorklistColumn } from "@/lib/types";
 
 const TYPES = Object.keys(FIELD_TYPE_LABELS) as FieldType[];
 
@@ -28,6 +28,8 @@ interface CustomFieldsTabProps {
   placeholder?: string;
   emptyMessage?: string;
   usageMode?: "claim" | "payment";
+  defaultStatus?: string;
+  onChangeDefaultStatus?: (status: string) => void;
 }
 
 export function CustomFieldsTab({
@@ -42,8 +44,12 @@ export function CustomFieldsTab({
   placeholder = "e.g. Facility",
   emptyMessage = "No custom fields yet.",
   usageMode = "claim",
+  defaultStatus,
+  onChangeDefaultStatus,
 }: CustomFieldsTabProps) {
   const claims = useDemoStore((s) => s.claims);
+  const claimStatuses = useDemoStore((s) => s.claimStatuses);
+  const statusOptions = claimStatuses.length > 0 ? claimStatuses : [...CLAIM_ACTIONS];
 
   const [label, setLabel] = useState("");
   const [type, setType] = useState<FieldType>("text");
@@ -88,6 +94,35 @@ export function CustomFieldsTab({
             </Badge>
           )}
         </div>
+
+        {onChangeDefaultStatus && (
+          <div className="flex flex-wrap items-center justify-between gap-4 border-b bg-muted/20 p-5">
+            <div className="space-y-0.5">
+              <p className="text-sm font-semibold">Claim Status update</p>
+              <p className="text-[13px] text-muted-foreground">
+                Select Claim status to default when Payment File is uploaded
+              </p>
+            </div>
+            <div className="w-64">
+              <Select
+                value={defaultStatus || PAID_ACTION}
+                onValueChange={onChangeDefaultStatus}
+                disabled={!isAdmin}
+              >
+                <SelectTrigger aria-label="Default claim status for payment upload" className="w-full bg-card">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {statusOptions.map((st) => (
+                    <SelectItem key={st} value={st}>
+                      {st}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          </div>
+        )}
 
         {isAdmin && (
           <form onSubmit={add} noValidate className="flex flex-wrap items-end gap-3 border-b bg-muted/30 p-5">

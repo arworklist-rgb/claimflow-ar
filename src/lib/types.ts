@@ -247,6 +247,8 @@ export interface Software {
   customFields?: CustomField[];
   /** Per-software payment template fields. */
   paymentCustomFields?: CustomField[];
+  /** Default Claim Status applied when a Payment File is uploaded for this software. */
+  paymentDefaultStatus?: string;
 }
 
 /** One configurable worklist column: its label, the template field it shows, and whether it's displayed. */

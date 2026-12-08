@@ -12,7 +12,7 @@ import { summarizePaidResults, type PaidRowResult } from "@/lib/claims";
 import { normalizeDate } from "@/lib/dates";
 import { defaultStaffing } from "@/lib/excel/assignment";
 import { DEFAULT_VIEW_AS_ID, SEED_USERS } from "@/lib/mock-data/users";
-import { DEFAULT_ACTION, PAID_ACTION } from "@/lib/types";
+import { CLAIM_ACTIONS, DEFAULT_ACTION, PAID_ACTION } from "@/lib/types";
 import type {
   Claim,
   ClaimAction,
@@ -59,6 +59,8 @@ interface DemoData {
   customFields: CustomField[];
   /** The configurable data columns of the worklist, in order. */
   worklistColumns: WorklistColumn[];
+  /** Configurable claim statuses shown in the Worklist Claim Status dropdown. */
+  claimStatuses: string[];
 }
 
 export interface PracticeInput {
@@ -79,6 +81,7 @@ export interface SoftwareInput {
   worklistColumns?: WorklistColumn[];
   customFields?: CustomField[];
   paymentCustomFields?: CustomField[];
+  paymentDefaultStatus?: string;
 }
 export type HelpContactInput = Omit<HelpContact, "id">;
 
@@ -155,7 +158,10 @@ interface DemoActions {
     uploaderId: string,
   ) => { added: number; updated: number; ar2Set: number; ar1Set: number };
   /** Marks the claims of every "updated" result as Paid and logs the upload. */
-  applyPaidClaims: (results: PaidRowResult[], log: Omit<UploadLog, "status">) => void;
+  applyPaidClaims: (results: PaidRowResult[], log: Omit<UploadLog, "status">, targetStatus?: string) => void;
+  addUser: (input: { name: string; email: string; role: User["role"] }) => User;
+  addClaimStatus: (label: string) => void;
+  deleteClaimStatus: (label: string) => void;
 
   resetDemo: () => void;
 }
@@ -176,6 +182,7 @@ function seedData(): DemoData {
     softwares: structuredClone(SEED_SOFTWARES),
     customFields: [],
     worklistColumns: structuredClone(DEFAULT_WORKLIST_COLUMNS),
+    claimStatuses: [...CLAIM_ACTIONS],
   };
 }
 
@@ -448,6 +455,9 @@ export const useDemoStore = create<DemoState>()(
           ...(source?.paymentCustomFields
             ? { paymentCustomFields: source.paymentCustomFields.map((f) => ({ ...f })) }
             : {}),
+          ...(source?.paymentDefaultStatus
+            ? { paymentDefaultStatus: source.paymentDefaultStatus }
+            : {}),
         };
         set((s) => ({ softwares: [...s.softwares, software] }));
         return software;
@@ -464,6 +474,7 @@ export const useDemoStore = create<DemoState>()(
                   ...(input.worklistColumns ? { worklistColumns: input.worklistColumns } : {}),
                   ...(input.customFields ? { customFields: input.customFields } : {}),
                   ...(input.paymentCustomFields ? { paymentCustomFields: input.paymentCustomFields } : {}),
+                  ...(input.paymentDefaultStatus ? { paymentDefaultStatus: input.paymentDefaultStatus } : {}),
                 }
               : x,
           ),
@@ -652,10 +663,29 @@ export const useDemoStore = create<DemoState>()(
         return { added: createdIds.size, updated, ar2Set, ar1Set };
       },
 
-      applyPaidClaims: (results, log) => {
+      applyPaidClaims: (results, log, targetStatus) => {
+        const nextStatus = (targetStatus?.trim() || PAID_ACTION) as ClaimAction;
         const uploadDay = log.uploadedAt.slice(0, 10);
         const toPay = new Map(results.filter((r) => r.outcome === "updated" && r.claimId).map((r) => [r.claimId!, r]));
         const { notFound, multiple, alreadyPaid } = summarizePaidResults(results);
+        const currentClaims = get().claims;
+        for (const claim of currentClaims) {
+          const result = toPay.get(claim.id);
+          if (!result || !isUuid(claim.id)) continue;
+          const { row } = result;
+          const day = normalizeDate(row.paymentDate);
+          const paidOn = /^\d{4}-\d{2}-\d{2}$/.test(day) ? day : uploadDay;
+          const mergedExtra = result.extraUpdates
+            ? { ...(claim.extra ?? {}), ...result.extraUpdates }
+            : claim.extra;
+          void syncApi(`/api/v1/claims/${claim.id}`, "PATCH", {
+            action: nextStatus,
+            paid_on: paidOn,
+            paid_amount: row.paidAmount ?? claim.paidAmount ?? null,
+            transaction_by: row.transactionBy.trim() || claim.transactionBy || null,
+            ...(mergedExtra ? { extra_fields: mergedExtra } : {}),
+          });
+        }
         set((s) => ({
           claims: s.claims.map((claim) => {
             const result = toPay.get(claim.id);
@@ -669,12 +699,12 @@ export const useDemoStore = create<DemoState>()(
               at: log.uploadedAt,
               actionDate: paidOn,
               by: log.uploadedBy,
-              action: PAID_ACTION,
-              comment: `Marked Paid and closed from paid claim file ${log.fileName} (row ${row.rowNumber}).`,
+              action: nextStatus,
+              comment: `Updated to ${nextStatus} from paid claim file ${log.fileName} (row ${row.rowNumber}).`,
             };
             return {
               ...claim,
-              action: PAID_ACTION,
+              action: nextStatus,
               paidOn,
               paidAmount: row.paidAmount ?? claim.paidAmount,
               transactionBy: row.transactionBy.trim() || claim.transactionBy,
@@ -817,6 +847,29 @@ export const useDemoStore = create<DemoState>()(
         return true;
       },
 
+      addUser: ({ name, email, role }) => {
+        const created: User = {
+          id: uid("usr"),
+          name: name.trim(),
+          email: email.trim(),
+          role,
+          status: "Active",
+          colorIndex: get().users.length % 6,
+        };
+        set((s) => ({ users: [...s.users, created] }));
+        return created;
+      },
+      addClaimStatus: (label) =>
+        set((s) => {
+          const trimmed = label.trim();
+          if (!trimmed || s.claimStatuses.some((x) => x.toLowerCase() === trimmed.toLowerCase())) return {};
+          return { claimStatuses: [...s.claimStatuses, trimmed] };
+        }),
+      deleteClaimStatus: (label) =>
+        set((s) => ({
+          claimStatuses: s.claimStatuses.filter((x) => x !== label),
+        })),
+
       resetDemo: () => set(seedData()),
     }),
     {
@@ -844,6 +897,7 @@ export const useDemoStore = create<DemoState>()(
           state.customFields ??= [];
           state.worklistColumns ??= structuredClone(DEFAULT_WORKLIST_COLUMNS);
         }
+        state.claimStatuses ??= [...CLAIM_ACTIONS];
         return state as DemoState;
       },
       storage: createJSONStorage(() => localStorage),
@@ -863,6 +917,7 @@ export const useDemoStore = create<DemoState>()(
         softwares: s.softwares,
         customFields: s.customFields,
         worklistColumns: s.worklistColumns,
+        claimStatuses: s.claimStatuses,
       }),
     },
   ),

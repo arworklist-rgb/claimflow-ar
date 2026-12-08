@@ -1,20 +1,17 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { Columns3, CreditCard, FileSpreadsheet, Lock, Plus, Save, Shapes } from "lucide-react";
+import { Columns3, CreditCard, FileSpreadsheet, Lock, Save, Shapes } from "lucide-react";
 import { toast } from "sonner";
 import { PageHeader } from "@/components/shared/page-header";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useAuth } from "@/lib/auth/use-auth";
 import { useDemoStore } from "@/lib/store/demo-store";
 import { hydrateTemplatesFromSupabase, saveSoftwareToSupabase } from "@/lib/supabase/templates-sync";
 import { DEFAULT_WORKLIST_COLUMNS, ensureClaimNoField, MANUAL_DATA_INPUT, NOT_MAPPED, uidShort, validateSoftware } from "@/lib/templates";
-import type { CustomField, SoftwareColumn, WorklistColumn } from "@/lib/types";
+import { PAID_ACTION, type CustomField, type SoftwareColumn, type WorklistColumn } from "@/lib/types";
 import { CustomFieldsTab } from "./custom-fields-tab";
 import { SoftwareTab } from "./software-tab";
 import { WorklistColumnsTab } from "./worklist-columns-tab";
@@ -34,26 +31,36 @@ function ensureUniqueWorklistFields(cols: WorklistColumn[]): WorklistColumn[] {
   });
 }
 
+function ensureDateOfServiceColumn(cols: WorklistColumn[]): WorklistColumn[] {
+  const hasDos = cols.some(
+    (c) => c.field === "dos" || /^(date\s*of\s*service|service\s*date)$/i.test(c.label.trim()),
+  );
+  if (hasDos) return cols;
+  return [{ id: "wc-dos", label: "Date of Service", field: "dos", visible: true }, ...cols];
+}
+
 function deriveWorklistColumns(
   savedCols: WorklistColumn[] | undefined,
   softwareCols: SoftwareColumn[],
   fallbackCols: WorklistColumn[],
 ): WorklistColumn[] {
-  if (savedCols && savedCols.length > 0) return ensureUniqueWorklistFields(savedCols);
-  if (fallbackCols.length > 0) return ensureUniqueWorklistFields(fallbackCols);
+  if (savedCols && savedCols.length > 0) return ensureDateOfServiceColumn(ensureUniqueWorklistFields(savedCols));
+  if (fallbackCols.length > 0) return ensureDateOfServiceColumn(ensureUniqueWorklistFields(fallbackCols));
   if (softwareCols.length > 0) {
-    return ensureUniqueWorklistFields(
-      softwareCols
-        .filter((c) => !c.hidden && c.field)
-        .map((c) => ({
-          id: uidShort("wc"),
-          label: c.header || c.field,
-          field: c.field,
-          visible: true,
-        })),
+    return ensureDateOfServiceColumn(
+      ensureUniqueWorklistFields(
+        softwareCols
+          .filter((c) => !c.hidden && c.field)
+          .map((c) => ({
+            id: uidShort("wc"),
+            label: c.header || c.field,
+            field: c.field,
+            visible: true,
+          })),
+      ),
     );
   }
-  return ensureUniqueWorklistFields(DEFAULT_WORKLIST_COLUMNS);
+  return ensureDateOfServiceColumn(ensureUniqueWorklistFields(DEFAULT_WORKLIST_COLUMNS));
 }
 
 /** Settings > Worklist Settings. Super users (admins) edit it; everyone else can look. */
@@ -68,24 +75,37 @@ export function TemplatesView() {
   }, [authenticated]);
 
   const softwares = useDemoStore((s) => s.softwares);
+  const practices = useDemoStore((s) => s.practices);
+  const selectedPracticeId = useDemoStore((s) => s.selectedPracticeId);
   const globalCustomFields = useDemoStore((s) => s.customFields);
   const globalWorklistColumns = useDemoStore((s) => s.worklistColumns);
   const selectedId = useDemoStore((s) => s.selectedSoftwareId) ?? null;
   const setSelectedId = useDemoStore((s) => s.setSelectedSoftware);
-  const addSoftware = useDemoStore((s) => s.addSoftware);
   const updateSoftware = useDemoStore((s) => s.updateSoftware);
 
-  const activeSoftware = softwares.find((x) => x.id === selectedId) ?? softwares[0];
+  const selectedPractice = useMemo(
+    () => (selectedPracticeId !== "all" ? practices.find((p) => p.id === selectedPracticeId) : undefined),
+    [practices, selectedPracticeId],
+  );
+
+  const availableSoftwares = useMemo(() => {
+    if (selectedPractice?.softwareId) {
+      const linked = softwares.find((x) => x.id === selectedPractice.softwareId);
+      if (linked) return [linked];
+    }
+    const tiedIds = new Set(practices.map((p) => p.softwareId).filter((id): id is string => Boolean(id)));
+    const tied = softwares.filter((x) => tiedIds.has(x.id));
+    return tied.length > 0 ? tied : softwares;
+  }, [softwares, practices, selectedPractice]);
+
+  const activeSoftware = availableSoftwares.find((x) => x.id === selectedId) ?? availableSoftwares[0];
 
   const [draftColumns, setDraftColumns] = useState<SoftwareColumn[] | null>(null);
   const [draftWorklistCols, setDraftWorklistCols] = useState<WorklistColumn[] | null>(null);
   const [draftCustomFields, setDraftCustomFields] = useState<CustomField[] | null>(null);
   const [draftPaymentCustomFields, setDraftPaymentCustomFields] = useState<CustomField[] | null>(null);
+  const [draftPaymentDefaultStatus, setDraftPaymentDefaultStatus] = useState<string | null>(null);
   const [softwareSwitched, setSoftwareSwitched] = useState(false);
-
-  const [adding, setAdding] = useState(false);
-  const [newSwName, setNewSwName] = useState("");
-  const [copyFrom, setCopyFrom] = useState("sw-standard");
 
   const currentWorklistCols = useMemo(
     () =>
@@ -103,6 +123,8 @@ export function TemplatesView() {
     () => draftPaymentCustomFields ?? activeSoftware?.paymentCustomFields ?? [],
     [draftPaymentCustomFields, activeSoftware],
   );
+
+  const currentPaymentDefaultStatus = draftPaymentDefaultStatus ?? activeSoftware?.paymentDefaultStatus ?? PAID_ACTION;
 
   const currentColumns = useMemo(() => {
     const base = draftColumns ?? activeSoftware?.columns ?? [];
@@ -191,7 +213,8 @@ export function TemplatesView() {
     draftColumns !== null ||
     draftWorklistCols !== null ||
     draftCustomFields !== null ||
-    draftPaymentCustomFields !== null;
+    draftPaymentCustomFields !== null ||
+    draftPaymentDefaultStatus !== null;
 
   const canSave = dirty && worklistErrors.length === 0 && (draftColumns === null || mappingErrors.length === 0);
 
@@ -202,6 +225,7 @@ export function TemplatesView() {
     setDraftWorklistCols(null);
     setDraftCustomFields(null);
     setDraftPaymentCustomFields(null);
+    setDraftPaymentDefaultStatus(null);
     setSoftwareSwitched(true);
   }
 
@@ -228,6 +252,7 @@ export function TemplatesView() {
       worklistColumns: currentWorklistCols,
       customFields: currentCustomFields,
       paymentCustomFields: currentPaymentCustomFields,
+      paymentDefaultStatus: currentPaymentDefaultStatus,
     });
     void saveSoftwareToSupabase({
       ...activeSoftware,
@@ -235,12 +260,14 @@ export function TemplatesView() {
       worklistColumns: currentWorklistCols,
       customFields: currentCustomFields,
       paymentCustomFields: currentPaymentCustomFields,
+      paymentDefaultStatus: currentPaymentDefaultStatus,
     });
     setSelectedId(activeSoftware.id);
     setDraftColumns(null);
     setDraftWorklistCols(null);
     setDraftCustomFields(null);
     setDraftPaymentCustomFields(null);
+    setDraftPaymentDefaultStatus(null);
     setSoftwareSwitched(false);
     toast.success(`Saved settings for ${activeSoftware.name}`);
   }
@@ -264,7 +291,7 @@ export function TemplatesView() {
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    {softwares.map((x) => (
+                    {availableSoftwares.map((x) => (
                       <SelectItem key={x.id} value={x.id}>
                         {x.name}
                       </SelectItem>
@@ -274,18 +301,13 @@ export function TemplatesView() {
               </div>
             )}
             {isAdmin && (
-              <>
-                <Button type="button" variant="outline" className="bg-card" onClick={() => setAdding(true)}>
-                  <Plus className="size-4" aria-hidden /> Add
-                </Button>
-                <Button
-                  type="button"
-                  disabled={!canSave}
-                  onClick={handleSaveAll}
-                >
-                  <Save className="size-4" aria-hidden /> Save
-                </Button>
-              </>
+              <Button
+                type="button"
+                disabled={!canSave}
+                onClick={handleSaveAll}
+              >
+                <Save className="size-4" aria-hidden /> Save
+              </Button>
             )}
           </div>
         }
@@ -347,6 +369,8 @@ export function TemplatesView() {
             placeholder="e.g. Paid Amount"
             emptyMessage="No payment template fields yet."
             usageMode="payment"
+            defaultStatus={currentPaymentDefaultStatus}
+            onChangeDefaultStatus={setDraftPaymentDefaultStatus}
           />
         </TabsContent>
         <TabsContent value="software">
@@ -364,53 +388,6 @@ export function TemplatesView() {
           )}
         </TabsContent>
       </Tabs>
-
-      <Dialog open={adding} onOpenChange={setAdding}>
-        <DialogContent className="sm:max-w-md">
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              const trimmed = newSwName.trim();
-              if (!trimmed) return;
-              const created = addSoftware(trimmed, copyFrom === "none" ? undefined : copyFrom);
-              setSelectedId(created.id);
-              void saveSoftwareToSupabase(created);
-              setDraftColumns(null);
-              setDraftWorklistCols(null);
-              setSoftwareSwitched(true);
-              setNewSwName("");
-              setAdding(false);
-              toast.success(`${created.name} added`);
-            }}
-            className="space-y-4"
-          >
-            <DialogHeader>
-              <DialogTitle>Add billing software</DialogTitle>
-              <DialogDescription>Start from an existing template and configure its columns.</DialogDescription>
-            </DialogHeader>
-            <div className="space-y-2">
-              <Label htmlFor="header-sw-name">Software name</Label>
-              <Input id="header-sw-name" required autoFocus placeholder="e.g. NextGen" value={newSwName} onChange={(e) => setNewSwName(e.target.value)} />
-            </div>
-            <div className="space-y-2">
-              <Label>Start from</Label>
-              <Select value={copyFrom} onValueChange={setCopyFrom}>
-                <SelectTrigger><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="none">Empty template</SelectItem>
-                  {softwares.map((x) => (
-                    <SelectItem key={x.id} value={x.id}>{x.name}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-            <DialogFooter>
-              <Button type="button" variant="outline" onClick={() => setAdding(false)}>Cancel</Button>
-              <Button type="submit">Add software</Button>
-            </DialogFooter>
-          </form>
-        </DialogContent>
-      </Dialog>
     </div>
   );
 }

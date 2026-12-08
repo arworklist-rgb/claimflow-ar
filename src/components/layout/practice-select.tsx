@@ -1,24 +1,32 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useMemo } from "react";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { useAuth } from "@/lib/auth/use-auth";
 import { cn } from "@/lib/utils";
 import { useDemoStore } from "@/lib/store/demo-store";
 
 /** Global practice scope. Bound to the store so the worklist follows it. */
 export function PracticeSelect({ className }: { className?: string }) {
+  const { roleKey, practiceIds, userId } = useAuth();
   const practices = useDemoStore((s) => s.practices);
   const selected = useDemoStore((s) => s.selectedPracticeId);
   const setSelected = useDemoStore((s) => s.setSelectedPractice);
 
-  const defaultPracticeId = practices.find((p) => p.status === "Active")?.id ?? practices[0]?.id ?? "";
-  const value = practices.some((p) => p.id === selected) ? selected : defaultPracticeId;
+  const visiblePractices = useMemo(() => {
+    if (roleKey !== "ar_1") return practices;
+    const allowed = practices.filter((p) => practiceIds.includes(p.id) || p.userIds.includes(userId));
+    return allowed.length > 0 ? allowed : practices;
+  }, [roleKey, practices, practiceIds, userId]);
+
+  const defaultPracticeId = visiblePractices.find((p) => p.status === "Active")?.id ?? visiblePractices[0]?.id ?? "";
+  const value = visiblePractices.some((p) => p.id === selected) ? selected : defaultPracticeId;
 
   useEffect(() => {
-    if (defaultPracticeId && !practices.some((p) => p.id === selected)) {
+    if (defaultPracticeId && !visiblePractices.some((p) => p.id === selected)) {
       setSelected(defaultPracticeId);
     }
-  }, [defaultPracticeId, practices, selected, setSelected]);
+  }, [defaultPracticeId, visiblePractices, selected, setSelected]);
 
   return (
     <Select value={value} onValueChange={setSelected}>
@@ -32,7 +40,7 @@ export function PracticeSelect({ className }: { className?: string }) {
         <SelectValue placeholder="Select practice" />
       </SelectTrigger>
       <SelectContent align="end">
-        {practices.map((p) => (
+        {visiblePractices.map((p) => (
           <SelectItem key={p.id} value={p.id}>
             {p.name}
           </SelectItem>

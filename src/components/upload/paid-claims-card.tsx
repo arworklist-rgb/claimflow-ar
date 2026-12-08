@@ -17,7 +17,7 @@ import { pluralize } from "@/lib/format";
 import { uid, useDemoStore } from "@/lib/store/demo-store";
 import { isManualMapping, NOT_MAPPED, resolveColumnField, softwareAliasMap } from "@/lib/templates";
 import { useCurrentUser } from "@/lib/store/selectors";
-import type { Software } from "@/lib/types";
+import { PAID_ACTION, type Software } from "@/lib/types";
 import { ColumnsHint } from "./columns-hint";
 import { FileChip } from "./file-chip";
 import { FileDropzone } from "./file-dropzone";
@@ -168,22 +168,27 @@ export function PaidClaimsCard({ software }: { software: Software | undefined })
     );
     const updated = results.filter((r) => r.outcome === "updated").length;
     const notFound = results.filter((r) => r.outcome === "notFound").length;
-    applyPaidClaims(results, {
-      id: uid("up"),
-      fileName: upload.file.name,
-      type: "Paid",
-      practiceName: "—",
-      rows: results.length,
-      uploadedBy: uploader,
-      uploadedAt: new Date().toISOString(),
-    });
+    const targetStatus = software?.paymentDefaultStatus ?? PAID_ACTION;
+    applyPaidClaims(
+      results,
+      {
+        id: uid("up"),
+        fileName: upload.file.name,
+        type: "Paid",
+        practiceName: "—",
+        rows: results.length,
+        uploadedBy: uploader,
+        uploadedAt: new Date().toISOString(),
+      },
+      targetStatus,
+    );
 
     const flagged = results.length - updated;
     const options = {
       description: flagged > 0 ? `${flagged} ${pluralize(flagged, "row")} didn't update — see the details below.` : undefined,
       action: { label: "View worklist", onClick: () => router.push("/worklist") },
     };
-    const message = `${updated} ${pluralize(updated, "claim")} updated to Paid and closed, ${notFound} not found in worklist`;
+    const message = `${updated} ${pluralize(updated, "claim")} updated to ${targetStatus}, ${notFound} not found in worklist`;
     if (updated === 0) toast.warning(message, options);
     else toast.success(message, options);
 
