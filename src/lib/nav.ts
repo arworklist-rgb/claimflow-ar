@@ -81,18 +81,18 @@ export const TOP_NAV_SECTIONS: SidebarSection[] = [
   },
 ];
 
-/** Settings items rendered inside the top-navbar Profile dropdown. */
+/** Settings items rendered inside the top-navbar Profile dropdown (Admin users only). */
 export const PROFILE_SETTINGS_ITEMS: NavItem[] = [
-  { href: "/settings/practices", label: "Practices", icon: Building2, permission: "practices.manage" },
-  { href: "/settings/payers", label: "Payers", icon: ShieldCheck, permission: "claims.read" },
-  { href: "/settings/denial-codes", label: "Denial Codes", icon: Tag, permission: "claims.read" },
-  { href: "/settings/upload-templates", label: "Worklist Settings", icon: FileSpreadsheet, permission: "templates.manage" },
-  { href: "/settings/users-roles", label: "Users & Roles", icon: Users, permission: "users.manage" },
-  { href: "/settings/claim-status-buckets", label: "Claim Status & Buckets", icon: Layers, permission: "templates.manage" },
-  { href: "/settings/notifications", label: "Notifications", icon: Bell },
-  { href: "/settings/integrations", label: "Integrations", icon: Plug, permission: "practices.manage" },
-  { href: "/settings/company-profile", label: "Company Profile", icon: Landmark, permission: "practices.manage" },
-  { href: "/audit-logs", label: "Audit Logs", icon: ShieldCheck, permission: "audit.read" },
+  { href: "/settings/practices", label: "Practices", icon: Building2, permission: "practices.manage", roles: ["super_admin", "org_admin"] },
+  { href: "/settings/payers", label: "Payers", icon: ShieldCheck, permission: "claims.read", roles: ["super_admin", "org_admin"] },
+  { href: "/settings/denial-codes", label: "Denial Codes", icon: Tag, permission: "claims.read", roles: ["super_admin", "org_admin"] },
+  { href: "/settings/upload-templates", label: "Worklist Settings", icon: FileSpreadsheet, permission: "templates.manage", roles: ["super_admin", "org_admin"] },
+  { href: "/settings/users-roles", label: "Users & Roles", icon: Users, permission: "users.manage", roles: ["super_admin", "org_admin"] },
+  { href: "/settings/claim-status-buckets", label: "Claim Status & Buckets", icon: Layers, permission: "templates.manage", roles: ["super_admin", "org_admin"] },
+  { href: "/settings/notifications", label: "Notifications", icon: Bell, roles: ["super_admin", "org_admin"] },
+  { href: "/settings/integrations", label: "Integrations", icon: Plug, permission: "practices.manage", roles: ["super_admin", "org_admin"] },
+  { href: "/settings/company-profile", label: "Company Profile", icon: Landmark, permission: "practices.manage", roles: ["super_admin", "org_admin"] },
+  { href: "/audit-logs", label: "Audit Logs", icon: ShieldCheck, permission: "audit.read", roles: ["super_admin", "org_admin"] },
 ];
 
 export const SIDEBAR_SECTIONS: SidebarSection[] = [

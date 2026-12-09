@@ -122,18 +122,32 @@ export async function hydrateAllFromSupabase(force = false): Promise<void> {
           full_name: string;
           email: string;
           status: "Active" | "Inactive";
+          roles?: { key?: string } | null;
           role?: { key?: string } | null;
+          additional_roles?: string[];
+          is_owner?: boolean;
         }>;
       }>("/api/v1/users");
       if (payload?.users && payload.users.length > 0) {
-        const users: User[] = payload.users.map((u, idx) => ({
-          id: u.id,
-          name: u.full_name,
-          email: u.email,
-          role: (u.role?.key as User["role"]) ?? "AR Specialist",
-          status: u.status,
-          colorIndex: idx % 8,
-        }));
+        const toDemoRole = (rk?: string): User["role"] => {
+          if (rk === "super_admin" || rk === "org_admin" || rk === "manager") return "Admin";
+          if (rk === "ar_2") return "Coder";
+          return "AR Specialist";
+        };
+        const users: User[] = payload.users.map((u, idx) => {
+          const rk = u.roles?.key ?? u.role?.key;
+          return {
+            id: u.id,
+            name: u.full_name,
+            email: u.email,
+            role: toDemoRole(rk),
+            roleKey: rk,
+            additionalRoles: Array.isArray(u.additional_roles) ? u.additional_roles : [],
+            isOwner: Boolean(u.is_owner || rk === "super_admin"),
+            status: u.status,
+            colorIndex: idx % 8,
+          };
+        });
         useDemoStore.setState({ users });
       }
     })(),

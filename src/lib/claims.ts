@@ -17,9 +17,17 @@ export const isClosed = (c: Claim) => c.action === PAID_ACTION;
 /** Outstanding balance: the file's balance (or the charge), and nothing once the claim is Paid and closed. */
 export const balanceOf = (c: Claim) => (isClosed(c) ? 0 : (c.balance ?? c.billedAmount));
 
-/** Live aging in whole days from Date of Service (`c.dos`) and `now` (falling back to billed/claim date or stored aging). */
-export function ageInDays(c: Claim, now = Date.now()): number | null {
-  const t = Date.parse(c.dos || c.billedDate || c.claimDate);
+/** Live aging in whole days from Date of Service (`c.dos`) and `now` (falling back to extra DOS / billed / claim date). */
+export function ageInDays(c: Claim, now = Date.now(), dosFallback?: string): number | null {
+  const extraDos =
+    dosFallback ||
+    c.extra?.dos ||
+    c.extra?.["Date of Service"] ||
+    c.extra?.["Service Date"] ||
+    c.extra?.["Service date"];
+  const rawDate = c.dos || extraDos || c.billedDate || c.claimDate;
+  const norm = normalizeDate(rawDate);
+  const t = Date.parse(norm || rawDate);
   if (!Number.isNaN(t)) return Math.max(0, Math.floor((now - t) / 86_400_000));
   if (c.aging !== undefined && Number.isFinite(c.aging)) return Math.max(0, Math.round(c.aging));
   return null;

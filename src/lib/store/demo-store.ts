@@ -159,7 +159,9 @@ interface DemoActions {
   ) => { added: number; updated: number; ar2Set: number; ar1Set: number };
   /** Marks the claims of every "updated" result as Paid and logs the upload. */
   applyPaidClaims: (results: PaidRowResult[], log: Omit<UploadLog, "status">, targetStatus?: string) => void;
-  addUser: (input: { name: string; email: string; role: User["role"] }) => User;
+  addUser: (input: { id?: string; name: string; email: string; role: User["role"]; roleKey?: string; additionalRoles?: string[] }) => User;
+  updateUser: (id: string, patch: { name?: string; email?: string; role?: User["role"]; roleKey?: string; additionalRoles?: string[]; status?: Status }) => void;
+  deleteUser: (id: string) => void;
   addClaimStatus: (label: string) => void;
   deleteClaimStatus: (label: string) => void;
 
@@ -847,18 +849,28 @@ export const useDemoStore = create<DemoState>()(
         return true;
       },
 
-      addUser: ({ name, email, role }) => {
+      addUser: ({ id, name, email, role, roleKey, additionalRoles }) => {
         const created: User = {
-          id: uid("usr"),
+          id: id ?? uid("usr"),
           name: name.trim(),
           email: email.trim(),
           role,
+          roleKey,
+          additionalRoles: additionalRoles ?? [],
           status: "Active",
           colorIndex: get().users.length % 6,
         };
         set((s) => ({ users: [...s.users, created] }));
         return created;
       },
+      updateUser: (id, patch) =>
+        set((s) => ({
+          users: s.users.map((u) => (u.id === id ? { ...u, ...patch } : u)),
+        })),
+      deleteUser: (id) =>
+        set((s) => ({
+          users: s.users.filter((u) => u.id !== id),
+        })),
       addClaimStatus: (label) =>
         set((s) => {
           const trimmed = label.trim();

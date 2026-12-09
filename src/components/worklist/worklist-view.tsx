@@ -111,6 +111,12 @@ export function WorklistView() {
     softwares.find((sw) => sw.name.toLowerCase().includes("standard")) ??
     softwares[0];
   const effectiveCustomFields = activeSoftware?.customFields ?? customFields;
+  const extraDosFor = (c: Claim) => {
+    const dosCol = activeSoftware?.columns.find(
+      (col) => inferBuiltInKey(col.header) === "dos" || col.field === "dos",
+    );
+    return (dosCol ? c.extra?.[dosCol.field] : undefined) ?? c.extra?.dos;
+  };
   const worklistColumns = useMemo(() => {
     if (activeSoftware?.worklistColumns?.length) return activeSoftware.worklistColumns;
     if (activeSoftware?.columns?.length) {
@@ -283,22 +289,6 @@ export function WorklistView() {
         cell: (c) => <DenialCodesCell value={c.denialCodes} codes={denialCodes} onChange={(next) => setClaimDenialCodes(c.id, next)} />,
       },
       {
-        id: "comment",
-        header: "Comment",
-        sortValue: (c) => latestComment(c),
-        className: "max-w-64 min-w-40",
-        cell: (c) => {
-          const text = latestComment(c);
-          return text ? (
-            <p className="line-clamp-2 text-[13px] leading-snug" title={text}>
-              {text}
-            </p>
-          ) : (
-            dash
-          );
-        },
-      },
-      {
         id: "action",
         header: "Claim Status",
         sortValue: (c) => claimStatuses.indexOf(c.action),
@@ -388,9 +378,9 @@ export function WorklistView() {
             {
               id: "aging-fixed",
               header: "Aging",
-              sortValue: (c: Claim) => ageInDays(c, now) ?? 0,
+              sortValue: (c: Claim) => ageInDays(c, now, extraDosFor(c)) ?? 0,
               cell: (c: Claim) => {
-                const age = ageInDays(c, now);
+                const age = ageInDays(c, now, extraDosFor(c));
                 const id = bucketOfAge(age);
                 return (
                   <span className={cn("inline-flex rounded-md border px-2 py-0.5 text-xs font-semibold whitespace-nowrap tabular-nums", BUCKET_STYLES[id])}>
@@ -703,7 +693,7 @@ export function WorklistView() {
           />
           </div>
 
-          <ClaimEditDialog claim={editingClaim} onClose={() => setEditingId(null)} codes={denialCodes} users={users} now={now} customFields={customFields} />
+          <ClaimEditDialog claim={editingClaim} onClose={() => setEditingId(null)} codes={denialCodes} users={users} now={now} customFields={effectiveCustomFields} />
         </>
       )}
       <ActionPopupDialog

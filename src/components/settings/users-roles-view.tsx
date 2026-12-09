@@ -1,19 +1,22 @@
 "use client";
 
 import { useState } from "react";
-import { Shield, UserCheck, UserPlus, Users } from "lucide-react";
+import { Pencil, Shield, Trash2, UserCheck, UserPlus, Users } from "lucide-react";
 import { toast } from "sonner";
 import { PageHeader } from "@/components/shared/page-header";
 import { StatCard } from "@/components/shared/stat-card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { isUuid } from "@/lib/supabase/api-sync";
 import { useDemoStore } from "@/lib/store/demo-store";
-import type { User } from "@/lib/types";
+import type { Status, User } from "@/lib/types";
 
 const RBAC_ROLES = [
   { key: "super_admin", name: "Super Admin", access: "Settings only" },
@@ -23,6 +26,8 @@ const RBAC_ROLES = [
   { key: "ar_2", name: "AR 2", access: "Access to all practices" },
   { key: "viewer", name: "Viewer", access: "Read-only access" },
 ];
+
+const ROLE_NAME_BY_KEY = new Map(RBAC_ROLES.map((r) => [r.key, r.name]));
 
 export function validateDefaultPassword(password: string): string | null {
   if (password.length < 8 || password.length > 10) {
@@ -57,18 +62,29 @@ export function UsersRolesView() {
   const users = useDemoStore((s) => s.users);
   const practices = useDemoStore((s) => s.practices);
   const addUser = useDemoStore((s) => s.addUser);
+  const updateUser = useDemoStore((s) => s.updateUser);
+  const deleteUser = useDemoStore((s) => s.deleteUser);
   const [firstName, setFirstName] = useState("");
   const [lastName, setLastName] = useState("");
   const [inviteEmail, setInviteEmail] = useState("");
   const [defaultPassword, setDefaultPassword] = useState("");
   const [inviteRole, setInviteRole] = useState("ar_1");
+  const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
-  function handleAddUser(e: React.FormEvent) {
+  const [editingUser, setEditingUser] = useState<User | null>(null);
+  const [editName, setEditName] = useState("");
+  const [editEmail, setEditEmail] = useState("");
+  const [editRoleKey, setEditRoleKey] = useState("ar_1");
+  const [editAdditionalRoles, setEditAdditionalRoles] = useState<string[]>([]);
+  const [editStatus, setEditStatus] = useState<Status>("Active");
+  const [editPassword, setEditPassword] = useState("");
+
+  async function handleAddUser(e: React.FormEvent) {
     e.preventDefault();
     const first = firstName.trim();
     const last = lastName.trim();
-    const email = inviteEmail.trim();
+    const email = inviteEmail.trim().toLowerCase();
     if (!first || !last || !email) {
       setFormError("First name, last name, and email address are required.");
       return;
@@ -78,18 +94,115 @@ export function UsersRolesView() {
       setFormError(pwErr);
       return;
     }
-    if (users.some((u) => u.email.toLowerCase() === email.toLowerCase())) {
+    if (users.some((u) => u.email.toLowerCase() === email)) {
       setFormError(`A user with email "${email}" already exists.`);
       return;
     }
+
+    setSaving(true);
+    setFormError(null);
     const fullName = `${first} ${last}`;
-    addUser({ name: fullName, email, role: mapRoleKeyToDemoRole(inviteRole) });
+    let createdId: string | undefined;
+
+    try {
+      const res = await fetch("/api/v1/users", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          first_name: first,
+          last_name: last,
+          email,
+          password: defaultPassword,
+          role_key: inviteRole,
+          additional_roles: [],
+          practice_ids: [],
+        }),
+      });
+      const json = (await res.json().catch(() => null)) as { ok?: boolean; data?: { id?: string }; error?: { message?: string } } | null;
+      if (res.status !== 401 && !res.ok) {
+        setFormError(json?.error?.message ?? "Failed to create user.");
+        setSaving(false);
+        return;
+      }
+      createdId = json?.data?.id;
+    } catch {
+      // Demo/offline fallback continues with local store
+    }
+
+    addUser({ id: createdId, name: fullName, email, role: mapRoleKeyToDemoRole(inviteRole), roleKey: inviteRole });
     setFirstName("");
     setLastName("");
     setInviteEmail("");
     setDefaultPassword("");
-    setFormError(null);
+    setSaving(false);
     toast.success(`Added user ${fullName} (${email})`);
+  }
+
+  function openEdit(u: User) {
+    setEditingUser(u);
+    setEditName(u.name);
+    setEditEmail(u.email);
+    setEditRoleKey(u.roleKey ?? (u.role === "Admin" ? "org_admin" : u.role === "Coder" ? "ar_2" : "ar_1"));
+    setEditAdditionalRoles(u.additionalRoles ?? []);
+    setEditStatus(u.status);
+    setEditPassword("");
+  }
+
+  async function handleSaveEdit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!editingUser) return;
+    if (editPassword.trim()) {
+      const pwErr = validateDefaultPassword(editPassword.trim());
+      if (pwErr) {
+        toast.error(pwErr);
+        return;
+      }
+    }
+    if (isUuid(editingUser.id)) {
+      const res = await fetch(`/api/v1/users/${editingUser.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          full_name: editName.trim(),
+          email: editEmail.trim().toLowerCase(),
+          role_key: editRoleKey,
+          additional_roles: editAdditionalRoles,
+          status: editStatus,
+          ...(editPassword.trim() ? { password: editPassword.trim() } : {}),
+        }),
+      }).catch(() => null);
+      if (res && res.status !== 401 && !res.ok) {
+        toast.error("Could not update user.");
+        return;
+      }
+    }
+    updateUser(editingUser.id, {
+      name: editName.trim(),
+      email: editEmail.trim().toLowerCase(),
+      role: mapRoleKeyToDemoRole(editRoleKey),
+      roleKey: editRoleKey,
+      additionalRoles: editAdditionalRoles,
+      status: editStatus,
+    });
+    toast.success(`Updated ${editName.trim()}`);
+    setEditingUser(null);
+  }
+
+  async function handleDeleteUser(u: User) {
+    if (u.isOwner || u.roleKey === "super_admin") {
+      toast.error("Admin owner user cannot be deleted.");
+      return;
+    }
+    if (isUuid(u.id)) {
+      const res = await fetch(`/api/v1/users/${u.id}`, { method: "DELETE" }).catch(() => null);
+      if (res && res.status !== 401 && !res.ok) {
+        const json = (await res.json().catch(() => null)) as { error?: { message?: string } } | null;
+        toast.error(json?.error?.message ?? "Could not delete user.");
+        return;
+      }
+    }
+    deleteUser(u.id);
+    toast.success(`Deleted user ${u.name}`);
   }
 
   return (
@@ -175,8 +288,8 @@ export function UsersRolesView() {
               ) : (
                 <span />
               )}
-              <Button type="submit">
-                <UserPlus className="size-4" /> Add User
+              <Button type="submit" disabled={saving}>
+                <UserPlus className="size-4" /> {saving ? "Adding..." : "Add User"}
               </Button>
             </div>
           </form>
@@ -219,28 +332,136 @@ export function UsersRolesView() {
               <TableHeader>
                 <TableRow>
                   <TableHead>Name</TableHead>
-                  <TableHead>Role</TableHead>
+                  <TableHead>Roles</TableHead>
                   <TableHead>Status</TableHead>
+                  <TableHead className="text-right">Actions</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {users.map((u) => (
-                  <TableRow key={u.id}>
-                    <TableCell>
-                      <div className="font-medium">{u.name}</div>
-                      <div className="text-muted-foreground text-xs">{u.email}</div>
-                    </TableCell>
-                    <TableCell><Badge variant="outline">{u.role}</Badge></TableCell>
-                    <TableCell>
-                      <Badge variant={u.status === "Active" ? "default" : "secondary"}>{u.status}</Badge>
-                    </TableCell>
-                  </TableRow>
-                ))}
+                {users.map((u) => {
+                  const isOwner = Boolean(u.isOwner || u.roleKey === "super_admin");
+                  const primaryLabel = (u.roleKey && ROLE_NAME_BY_KEY.get(u.roleKey)) || u.role;
+                  return (
+                    <TableRow key={u.id}>
+                      <TableCell>
+                        <div className="font-medium">{u.name}</div>
+                        <div className="text-muted-foreground text-xs">{u.email}</div>
+                      </TableCell>
+                      <TableCell>
+                        <div className="flex flex-wrap gap-1">
+                          <Badge variant="outline">{primaryLabel}</Badge>
+                          {(u.additionalRoles ?? []).map((rk) => (
+                            <Badge key={rk} variant="secondary">{ROLE_NAME_BY_KEY.get(rk) ?? rk}</Badge>
+                          ))}
+                        </div>
+                      </TableCell>
+                      <TableCell>
+                        <Badge variant={u.status === "Active" ? "default" : "secondary"}>{u.status}</Badge>
+                      </TableCell>
+                      <TableCell className="text-right">
+                        <div className="inline-flex items-center gap-1">
+                          <Button type="button" variant="ghost" size="icon-sm" aria-label={`Edit ${u.name}`} onClick={() => openEdit(u)}>
+                            <Pencil className="size-4" aria-hidden />
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon-sm"
+                            aria-label={`Delete ${u.name}`}
+                            disabled={isOwner}
+                            title={isOwner ? "Admin owner cannot be deleted" : `Delete ${u.name}`}
+                            className={isOwner ? "opacity-40" : "hover:text-destructive"}
+                            onClick={() => handleDeleteUser(u)}
+                          >
+                            <Trash2 className="size-4" aria-hidden />
+                          </Button>
+                        </div>
+                      </TableCell>
+                    </TableRow>
+                  );
+                })}
               </TableBody>
             </Table>
           </CardContent>
         </Card>
       </div>
+
+      <Dialog open={!!editingUser} onOpenChange={(o) => !o && setEditingUser(null)}>
+        <DialogContent className="sm:max-w-md">
+          <form onSubmit={handleSaveEdit} className="space-y-4">
+            <DialogHeader>
+              <DialogTitle>Edit User</DialogTitle>
+              <DialogDescription>Update user details, primary role, additional roles, or status.</DialogDescription>
+            </DialogHeader>
+            <div className="space-y-1.5">
+              <Label htmlFor="edit-user-name">Full Name</Label>
+              <Input id="edit-user-name" required value={editName} onChange={(e) => setEditName(e.target.value)} />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="edit-user-email">Email</Label>
+              <Input id="edit-user-email" type="email" required value={editEmail} onChange={(e) => setEditEmail(e.target.value)} />
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1.5">
+                <Label>Primary Role</Label>
+                <Select value={editRoleKey} onValueChange={setEditRoleKey}>
+                  <SelectTrigger><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    {RBAC_ROLES.map((r) => (
+                      <SelectItem key={r.key} value={r.key}>{r.name}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-1.5">
+                <Label>Status</Label>
+                <Select value={editStatus} onValueChange={(v) => setEditStatus(v as Status)}>
+                  <SelectTrigger><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="Active">Active</SelectItem>
+                    <SelectItem value="Inactive">Inactive</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+            <div className="space-y-2">
+              <Label>Additional Roles</Label>
+              <div className="grid grid-cols-2 gap-2 rounded-lg border p-3">
+                {RBAC_ROLES.filter((r) => r.key !== editRoleKey).map((r) => {
+                  const checked = editAdditionalRoles.includes(r.key);
+                  return (
+                    <label key={r.key} className="flex items-center gap-2 text-sm">
+                      <Checkbox
+                        checked={checked}
+                        onCheckedChange={(v) =>
+                          setEditAdditionalRoles((prev) =>
+                            v === true ? [...prev, r.key] : prev.filter((x) => x !== r.key),
+                          )
+                        }
+                      />
+                      <span>{r.name}</span>
+                    </label>
+                  );
+                })}
+              </div>
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="edit-user-password">Reset Password (optional)</Label>
+              <Input
+                id="edit-user-password"
+                type="password"
+                placeholder="Leave blank to keep current"
+                value={editPassword}
+                onChange={(e) => setEditPassword(e.target.value)}
+              />
+            </div>
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={() => setEditingUser(null)}>Cancel</Button>
+              <Button type="submit">Save Changes</Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

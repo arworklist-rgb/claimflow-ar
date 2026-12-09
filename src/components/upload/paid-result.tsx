@@ -12,17 +12,18 @@ import { cn } from "@/lib/utils";
 interface PaidResultProps {
   fileName: string;
   results: PaidRowResult[];
+  targetStatus?: string;
   onDismiss: () => void;
 }
 
 /** What a paid-claims upload did: one summary line, plus the rows that didn't update anything. */
-export function PaidResult({ fileName, results, onDismiss }: PaidResultProps) {
+export function PaidResult({ fileName, results, targetStatus = "Paid and closed", onDismiss }: PaidResultProps) {
   const [open, setOpen] = useState(false);
   const { updated, notFound, multiple, alreadyPaid } = summarizePaidResults(results);
   const issues = results.filter((r) => r.outcome !== "updated");
 
   const parts = [
-    { n: updated, text: "updated to Paid and closed", tone: "text-success" },
+    { n: updated, text: `updated to ${targetStatus}`, tone: "text-success" },
     { n: notFound, text: "not found" },
     { n: multiple, text: "multiple matches", tone: "text-amber-700 dark:text-amber-400" },
     { n: alreadyPaid, text: "already paid and closed" },

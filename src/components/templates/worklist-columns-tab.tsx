@@ -18,7 +18,6 @@ const MAX_COLUMNS = 50;
 const FIXED_COLUMNS = [
   { name: "Date of Service", note: "used for Aging calculation" },
   { name: "Denial Code", note: "picked inside the app" },
-  { name: "Comment", note: "latest note on the claim" },
   { name: "Claim Status", note: "edited in the table" },
   { name: "Submission Status", note: "First / Second / Third" },
   { name: "Date", note: "last time the team worked it" },

@@ -42,6 +42,7 @@ export function PaidClaimsCard({ software }: { software: Software | undefined })
   const globalCustomFields = useDemoStore((s) => s.customFields);
   const applyPaidClaims = useDemoStore((s) => s.applyPaidClaims);
   const uploader = useCurrentUser().name;
+  const targetStatus = software?.paymentDefaultStatus ?? PAID_ACTION;
 
   const customFields = useMemo(
     () => software?.customFields ?? globalCustomFields,
@@ -168,7 +169,6 @@ export function PaidClaimsCard({ software }: { software: Software | undefined })
     );
     const updated = results.filter((r) => r.outcome === "updated").length;
     const notFound = results.filter((r) => r.outcome === "notFound").length;
-    const targetStatus = software?.paymentDefaultStatus ?? PAID_ACTION;
     applyPaidClaims(
       results,
       {
@@ -207,7 +207,7 @@ export function PaidClaimsCard({ software }: { software: Software | undefined })
         </span>
       }
       title="Paid Claims Submission"
-      description="Upload paid claims to mark matching worklist claims as Paid and closed."
+      description={`Upload paid claims to mark matching worklist claims as ${targetStatus}.`}
       footer={
         <>
           <Button variant="outline" size="lg" onClick={() => { upload.clear(); setResult(null); }} disabled={submitting}>
@@ -225,7 +225,7 @@ export function PaidClaimsCard({ software }: { software: Software | undefined })
         </>
       }
     >
-      {result && <PaidResult fileName={result.fileName} results={result.results} onDismiss={() => setResult(null)} />}
+      {result && <PaidResult fileName={result.fileName} results={result.results} targetStatus={targetStatus} onDismiss={() => setResult(null)} />}
 
       <div className="space-y-2">
         <Label className="text-sm font-semibold">
@@ -246,10 +246,12 @@ export function PaidClaimsCard({ software }: { software: Software | undefined })
               extra={{
                 header: "Worklist match",
                 cell: (_row, index) => {
-                  const badge = MATCH_BADGES[previewMatches[index]?.outcome ?? "notFound"];
+                  const outcome = previewMatches[index]?.outcome ?? "notFound";
+                  const badge = MATCH_BADGES[outcome];
+                  const label = outcome === "updated" ? `Will mark ${targetStatus}` : badge.label;
                   return (
                     <Badge variant="secondary" className={`rounded-full border-transparent text-[11px] font-semibold ${badge.tone}`}>
-                      {badge.label}
+                      {label}
                     </Badge>
                   );
                 },

@@ -7,6 +7,9 @@ export interface User {
   name: string;
   email: string;
   role: UserRole;
+  roleKey?: string;
+  additionalRoles?: string[];
+  isOwner?: boolean;
   status: Status;
   /** Index into the avatar palette so every user keeps a stable colour. */
   colorIndex: number;
