@@ -206,6 +206,22 @@ export function WorklistView() {
         if (byField) return byField;
         return fallbackBuiltInKey ? claimFieldText(c, fallbackBuiltInKey) : "";
       };
+      if (effectiveKey === "aging") {
+        return {
+          ...base,
+          sortValue: (c) => ageInDays(c, now, extraDosFor(c)) ?? 0,
+          cell: (c) => {
+            const age = ageInDays(c, now, extraDosFor(c));
+            const id = bucketOfAge(age);
+            return (
+              <span className={cn("inline-flex rounded-md border px-2 py-0.5 text-xs font-semibold whitespace-nowrap tabular-nums", BUCKET_STYLES[id])}>
+                {bucketShort(id)}
+                {age !== null && ` · ${age}d`}
+              </span>
+            );
+          },
+        };
+      }
       if (isManual) {
         const isDateField = fallbackBuiltInKey === "claimDate" || fallbackBuiltInKey === "dos" || fallbackBuiltInKey === "billedDate";
         return {
@@ -227,21 +243,6 @@ export function WorklistView() {
         };
       }
       switch (effectiveKey) {
-        case "aging":
-          return {
-            ...base,
-            sortValue: (c) => ageInDays(c, now) ?? 0,
-            cell: (c) => {
-              const age = ageInDays(c, now);
-              const id = bucketOfAge(age);
-              return (
-                <span className={cn("inline-flex rounded-md border px-2 py-0.5 text-xs font-semibold whitespace-nowrap tabular-nums", BUCKET_STYLES[id])}>
-                  {bucketShort(id)}
-                  {age !== null && ` · ${age}d`}
-                </span>
-              );
-            },
-          };
         case "balance":
           return { ...base, headClassName: "text-right", className: "text-right font-bold tabular-nums", sortValue: balanceOf, cell: (c) => formatCurrency(balanceOf(c)) };
         case "paidAmount":
