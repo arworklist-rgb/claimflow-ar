@@ -15,21 +15,24 @@ export function PracticeSelect({ className }: { className?: string }) {
 
   const visiblePractices = useMemo(() => {
     if (roleKey !== "ar_1") return practices;
-    const allowed = practices.filter((p) => practiceIds.includes(p.id) || p.userIds.includes(userId));
-    return allowed.length > 0 ? allowed : practices;
+    return practices.filter((p) => practiceIds.includes(p.id) || p.userIds.includes(userId));
   }, [roleKey, practices, practiceIds, userId]);
 
   const defaultPracticeId = visiblePractices.find((p) => p.status === "Active")?.id ?? visiblePractices[0]?.id ?? "";
   const value = visiblePractices.some((p) => p.id === selected) ? selected : defaultPracticeId;
 
   useEffect(() => {
+    if (visiblePractices.length === 0) {
+      if (selected !== "") setSelected("");
+      return;
+    }
     if (defaultPracticeId && !visiblePractices.some((p) => p.id === selected)) {
       setSelected(defaultPracticeId);
     }
   }, [defaultPracticeId, visiblePractices, selected, setSelected]);
 
   return (
-    <Select value={value} onValueChange={setSelected}>
+    <Select value={value} onValueChange={setSelected} disabled={visiblePractices.length === 0}>
       <SelectTrigger
         aria-label="Practice"
         className={cn(
@@ -37,7 +40,7 @@ export function PracticeSelect({ className }: { className?: string }) {
           className,
         )}
       >
-        <SelectValue placeholder="Select practice" />
+        <SelectValue placeholder={visiblePractices.length === 0 ? "No practices assigned" : "Select practice"} />
       </SelectTrigger>
       <SelectContent align="end">
         {visiblePractices.map((p) => (

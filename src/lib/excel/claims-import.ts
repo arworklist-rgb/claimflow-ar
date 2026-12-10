@@ -71,6 +71,12 @@ export function rowsToClaims(
       return;
     }
 
+    const dos = normalizeDate(v.dos);
+    const dosTime = dos ? Date.parse(dos) : Number.NaN;
+    const computedAging = !Number.isNaN(dosTime)
+      ? Math.max(0, Math.floor((Date.now() - dosTime) / 86_400_000))
+      : parseDays(v.aging);
+
     claims.push({
       id: uid("clm"),
       claimId,
@@ -80,9 +86,9 @@ export function rowsToClaims(
       claimDate: normalizeDate(v.claimDate),
       responsible: v.responsible ?? "",
       provider: v.provider ?? "",
-      dos: normalizeDate(v.dos),
+      dos,
       billedDate: normalizeDate(v.billedDate),
-      aging: parseDays(v.aging),
+      aging: computedAging,
       cpt: v.cpt ?? "",
       billedAmount: parseAmount(v.billedAmount) ?? 0,
       balance: parseAmount(v.balance),

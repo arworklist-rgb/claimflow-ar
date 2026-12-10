@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
-import { Archive, ChevronDown, ClipboardList, Download, FileDown, Pencil, Plus, Upload } from "lucide-react";
+import { Archive, ChevronDown, ClipboardList, Download, FileDown, Pencil, Plus, RefreshCw, Upload } from "lucide-react";
 import { toast } from "sonner";
 import { useAuth } from "@/lib/auth/use-auth";
 import { ActionPopupDialog } from "./action-popup-dialog";
@@ -40,6 +40,7 @@ import { formatCurrency, formatDate, formatDateNumeric, pluralize } from "@/lib/
 import { codeSortKey } from "@/lib/denial-codes";
 import { claimFieldText, fieldDef, inferBuiltInKey, isManualMapping, resolveColumnField } from "@/lib/templates";
 import { ALL_PRACTICES, useDemoStore } from "@/lib/store/demo-store";
+import { hydrateAllFromSupabase } from "@/lib/supabase/store-sync";
 import { useCurrentUser } from "@/lib/store/selectors";
 import { useStoreHydrated } from "@/lib/store/use-store-hydrated";
 import { CLAIM_ACTIONS, SUBMITTED_STATUSES, type Claim, type ClaimAction, type WorklistColumn } from "@/lib/types";
@@ -99,10 +100,18 @@ export function WorklistView() {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [actionPopup, setActionPopup] = useState<{ claim: Claim; action: ClaimAction } | null>(null);
 
+  const { can, roleKey, practiceIds, userId } = useAuth();
+  const canWrite = can("claims.write");
+  const allowedPractices = useMemo(() => {
+    if (roleKey !== "ar_1") return practices;
+    return practices.filter((p) => practiceIds.includes(p.id) || p.userIds.includes(userId));
+  }, [roleKey, practices, practiceIds, userId]);
+  const hasNoPracticeAccess = roleKey === "ar_1" && allowedPractices.length === 0;
+
   // A persisted practice id can outlive its practice.
-  const defaultPracticeId = practices.find((p) => p.status === "Active")?.id ?? practices[0]?.id ?? ALL_PRACTICES;
-  const practiceFilter = practices.some((p) => p.id === selectedPracticeId) ? selectedPracticeId : defaultPracticeId;
-  const selectedPractice = practices.find((p) => p.id === practiceFilter);
+  const defaultPracticeId = allowedPractices.find((p) => p.status === "Active")?.id ?? allowedPractices[0]?.id ?? ALL_PRACTICES;
+  const practiceFilter = allowedPractices.some((p) => p.id === selectedPracticeId) ? selectedPracticeId : defaultPracticeId;
+  const selectedPractice = allowedPractices.find((p) => p.id === practiceFilter);
   const tiedSoftware = selectedPractice?.softwareId
     ? softwares.find((sw) => sw.id === selectedPractice.softwareId)
     : undefined;
@@ -129,13 +138,15 @@ export function WorklistView() {
 
   const scoped = useMemo(
     () =>
-      claims.filter((c) => {
-        if (practiceFilter === ALL_PRACTICES) return true;
-        if (c.practiceId !== practiceFilter) return false;
-        if (activeSoftware && c.softwareId && c.softwareId !== activeSoftware.id) return false;
-        return true;
-      }),
-    [claims, practiceFilter, activeSoftware],
+      hasNoPracticeAccess
+        ? []
+        : claims.filter((c) => {
+            if (practiceFilter === ALL_PRACTICES) return true;
+            if (c.practiceId !== practiceFilter) return false;
+            if (activeSoftware && c.softwareId && c.softwareId !== activeSoftware.id) return false;
+            return true;
+          }),
+    [claims, practiceFilter, activeSoftware, hasNoPracticeAccess],
   );
   const bucketScope = useMemo(
     () => scoped.filter((c) => !(hideClosed && isClosed(c)) && (showArchived || !c.archived)),
@@ -449,7 +460,7 @@ export function WorklistView() {
     searchText: (c) =>
       `${c.patientName} ${c.patientAcctNo ?? ""} ${c.account ?? ""} ${Object.values(c.extra ?? {}).join(" ")} ${latestComment(c)} ${c.claimId} ${c.responsible} ${c.provider} ${c.denialCodes.join(" ")} ${c.transactionBy ?? ""} ${userName(c.ar1UserId)} ${userName(c.ar2UserId)}`,
     filter: (c) =>
-      (bucket === "all" || bucketOfAge(ageInDays(c, now)) === bucket) &&
+      (bucket === "all" || bucketOfAge(ageInDays(c, now, extraDosFor(c))) === bucket) &&
       (responsibleFilter === "all" || c.responsible === responsibleFilter) &&
       (actionFilter === "all" || c.action === actionFilter) &&
       (submitted === "all" || (submitted === "none" ? !c.submittedStatus : c.submittedStatus === submitted)) &&
@@ -474,8 +485,6 @@ export function WorklistView() {
       ? "Claims uploaded to your worklist."
       : `${lastBatch ? `Last batch: ${lastBatch.fileName} · uploaded ${formatDate(lastBatch.uploadedAt)} · ` : ""}${scoped.length.toLocaleString("en-US")} ${pluralize(scoped.length, "claim")}`;
 
-  const { can } = useAuth();
-  const canWrite = can("claims.write");
   const [addingClaim, setAddingClaim] = useState(false);
 
   const uploadButton = (
@@ -488,6 +497,18 @@ export function WorklistView() {
 
   const actions = (
     <>
+      <Button
+        size="lg"
+        variant="outline"
+        className="bg-card"
+        onClick={() => {
+          setNow(Date.now());
+          void hydrateAllFromSupabase(true);
+          toast.success("Aging buckets refreshed");
+        }}
+      >
+        <RefreshCw aria-hidden /> Refresh Aging
+      </Button>
       {canWrite && (
         <Button size="lg" variant="outline" className="bg-card" onClick={() => setAddingClaim(true)}>
           <Plus aria-hidden /> Add claim
@@ -569,7 +590,7 @@ export function WorklistView() {
           <SummaryCards claims={scoped} />
 
           <div className="min-w-0 space-y-4">
-            <BucketTabs claims={bucketScope} value={bucket} onChange={setBucket} now={now} />
+            <BucketTabs claims={bucketScope} value={bucket} onChange={setBucket} now={now} getDos={extraDosFor} />
           <DataTable
             key={`worklist-${practiceFilter}-${activeSoftware?.id ?? "default"}`}
             table={table}

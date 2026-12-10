@@ -76,6 +76,7 @@ describe("CUREMD upload matching and claims import", () => {
       billedAmount: 25,
       balance: 25,
     });
+    expect(typeof result.claims[0].aging).toBe("number");
     expect(result.claims[3].balance).toBe(71.98);
   });
 

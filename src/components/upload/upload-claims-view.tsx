@@ -17,7 +17,7 @@ import { PaidClaimsCard } from "./paid-claims-card";
 import { RecentUploads } from "./recent-uploads";
 
 export function UploadClaimsView() {
-  const { can, authenticated } = useAuth();
+  const { can, authenticated, roleKey, practiceIds, userId } = useAuth();
   const isAdmin = can("templates.manage");
 
   useEffect(() => {
@@ -34,9 +34,13 @@ export function UploadClaimsView() {
   const addSoftware = useDemoStore((s) => s.addSoftware);
 
   const activeSoftwares = useMemo(() => softwares.filter((x) => x.status === "Active"), [softwares]);
+  const allowedPractices = useMemo(() => {
+    if (roleKey !== "ar_1") return practices;
+    return practices.filter((p) => practiceIds.includes(p.id) || p.userIds.includes(userId));
+  }, [roleKey, practices, practiceIds, userId]);
   const selectedPractice = useMemo(
-    () => (selectedPracticeId !== "all" ? practices.find((p) => p.id === selectedPracticeId) : undefined),
-    [practices, selectedPracticeId],
+    () => (selectedPracticeId !== "all" ? allowedPractices.find((p) => p.id === selectedPracticeId) : undefined),
+    [allowedPractices, selectedPracticeId],
   );
 
   const [addingSoftware, setAddingSoftware] = useState(false);

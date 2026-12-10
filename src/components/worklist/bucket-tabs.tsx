@@ -10,6 +10,7 @@ interface BucketTabsProps {
   value: BucketFilter;
   onChange: (v: BucketFilter) => void;
   now: number;
+  getDos?: (c: Claim) => string | undefined;
 }
 
 const DOTS: Record<BucketFilter, string> = {
@@ -21,7 +22,7 @@ const DOTS: Record<BucketFilter, string> = {
 };
 
 /** Aging-bucket filter, shown as one segmented control: label + count, with the balance underneath. */
-export function BucketTabs({ claims, value, onChange, now }: BucketTabsProps) {
+export function BucketTabs({ claims, value, onChange, now, getDos }: BucketTabsProps) {
   const summarize = (list: Claim[]) => ({
     count: list.length,
     balance: formatCurrency(list.reduce((sum, c) => sum + balanceOf(c), 0)),
@@ -32,7 +33,7 @@ export function BucketTabs({ claims, value, onChange, now }: BucketTabsProps) {
     ...BUCKETS.map((b) => ({
       id: b.id,
       label: b.label,
-      ...summarize(claims.filter((c) => bucketOfAge(ageInDays(c, now)) === b.id)),
+      ...summarize(claims.filter((c) => bucketOfAge(ageInDays(c, now, getDos?.(c))) === b.id)),
     })),
   ];
 
