@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ageInDays, matchPaidRowsForSoftware } from "@/lib/claims";
+import { ageInDays, bucketOfAge, matchPaidRowsForSoftware } from "@/lib/claims";
 import { validateDefaultPassword } from "@/components/settings/users-roles-view";
 import { rowsToClaims } from "../claims-import";
 import { matchColumn } from "../columns";
@@ -227,6 +227,15 @@ describe("CUREMD upload matching and claims import", () => {
       action: "New" as const,
     };
     expect(ageInDays(claim, now)).toBe(30);
+    expect(bucketOfAge(0)).toBe("0-30");
+    expect(bucketOfAge(30)).toBe("0-30");
+    expect(bucketOfAge(31)).toBe("31-60");
+    expect(bucketOfAge(60)).toBe("31-60");
+    expect(bucketOfAge(61)).toBe("61-90");
+    expect(bucketOfAge(90)).toBe("61-90");
+    expect(bucketOfAge(91)).toBe("91-120");
+    expect(bucketOfAge(120)).toBe("91-120");
+    expect(bucketOfAge(121)).toBe("120+");
   });
 
   it("validates default password rules (8-10 chars, 1 upper, 1 digit, 1 special)", () => {

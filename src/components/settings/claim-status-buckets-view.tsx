@@ -9,16 +9,9 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { BUCKETS } from "@/lib/claims";
 import { useDemoStore } from "@/lib/store/demo-store";
 import { CLAIM_ACTIONS, DEFAULT_ACTION, PAID_ACTION } from "@/lib/types";
-
-const DEFAULT_BUCKETS = [
-  { id: "b-1", label: "0-30 Days", min: 0, max: 30 },
-  { id: "b-2", label: "31-60 Days", min: 31, max: 60 },
-  { id: "b-3", label: "61-90 Days", min: 61, max: 90 },
-  { id: "b-4", label: "91-120 Days", min: 91, max: 120 },
-  { id: "b-5", label: "120+ Days", min: 121, max: null },
-];
 
 const PROTECTED_STATUSES = new Set<string>([DEFAULT_ACTION, PAID_ACTION]);
 
@@ -73,7 +66,7 @@ export function ClaimStatusBucketsView() {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {DEFAULT_BUCKETS.map((b) => (
+                {BUCKETS.map((b) => (
                   <TableRow key={b.id}>
                     <TableCell className="font-medium">{b.label}</TableCell>
                     <TableCell>{b.min}</TableCell>

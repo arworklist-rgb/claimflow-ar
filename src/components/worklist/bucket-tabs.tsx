@@ -15,10 +15,11 @@ interface BucketTabsProps {
 
 const DOTS: Record<BucketFilter, string> = {
   all: "bg-slate-400",
-  new: "bg-sky-500",
-  "30": "bg-amber-500",
-  "60": "bg-orange-500",
-  "60plus": "bg-red-500",
+  "0-30": "bg-sky-500",
+  "31-60": "bg-amber-500",
+  "61-90": "bg-orange-500",
+  "91-120": "bg-rose-500",
+  "120+": "bg-red-600",
 };
 
 /** Aging-bucket filter, shown as one segmented control: label + count, with the balance underneath. */

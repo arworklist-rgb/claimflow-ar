@@ -3,13 +3,14 @@ import { parseAmount } from "@/lib/excel/parse";
 import { claimFieldText, inferBuiltInKey, NOT_MAPPED, resolveColumnField } from "@/lib/templates";
 import { PAID_ACTION, type Claim, type CustomField, type FieldType, type Software, type SoftwareColumn } from "@/lib/types";
 
-export type BucketId = "new" | "30" | "60" | "60plus";
+export type BucketId = "0-30" | "31-60" | "61-90" | "91-120" | "120+";
 
-export const BUCKETS: { id: BucketId; label: string; short: string }[] = [
-  { id: "new", label: "New", short: "New" },
-  { id: "30", label: "30 Days", short: "30" },
-  { id: "60", label: "60 Days", short: "60" },
-  { id: "60plus", label: "More than 60 Days", short: "60+" },
+export const BUCKETS: { id: BucketId; label: string; short: string; min: number; max: number | null }[] = [
+  { id: "0-30", label: "0–30 Days", short: "0–30 Days", min: 0, max: 30 },
+  { id: "31-60", label: "31–60 Days", short: "31–60 Days", min: 31, max: 60 },
+  { id: "61-90", label: "61–90 Days", short: "61–90 Days", min: 61, max: 90 },
+  { id: "91-120", label: "91–120 Days", short: "91–120 Days", min: 91, max: 120 },
+  { id: "120+", label: "120+ Days", short: "120+ Days", min: 121, max: null },
 ];
 
 export const isClosed = (c: Claim) => c.action === PAID_ACTION;
@@ -33,12 +34,13 @@ export function ageInDays(c: Claim, now = Date.now(), dosFallback?: string): num
   return null;
 }
 
-/** New: up to 20 days, 30: 21-30, 60: 31-60, 60+: older. */
+/** Map claim age in days into the 5 AR aging buckets (0-30, 31-60, 61-90, 91-120, 120+). */
 export function bucketOfAge(age: number | null): BucketId {
-  if (age === null || age <= 20) return "new";
-  if (age <= 30) return "30";
-  if (age <= 60) return "60";
-  return "60plus";
+  if (age === null || age <= 30) return "0-30";
+  if (age <= 60) return "31-60";
+  if (age <= 90) return "61-90";
+  if (age <= 120) return "91-120";
+  return "120+";
 }
 
 export const bucketShort = (id: BucketId) => BUCKETS.find((b) => b.id === id)!.short;
